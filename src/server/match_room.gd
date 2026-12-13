@@ -15,6 +15,9 @@ const PACK_INTERVAL := 30
 const MED_BUDGET := 96
 const AMMO_BUDGET := 96
 const BOT_GRENADE_INTERVAL := 6 * 60
+const KILL_CHAIN_TICKS := 8 * 60
+const BOT_COVER_GOAL := 30
+const BOT_SEARCH_GOAL := 31
 
 var actors: Dictionary = {}
 var members: Dictionary = {}
@@ -205,6 +208,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		bot_aim_point = Vector3.ZERO, bot_aim_velocity = Vector2.ZERO,
 		impact_heading = 0.0, impact_after = 0, impact_until = 0,
 		heard_heading = 0.0, heard_after = 0, heard_until = 0, heard_location = Vector3.ZERO, heard_check = 0,
+		cover_point = Vector3.ZERO, cover_yaw = 0.0, cover_until = 0, cover_check = 0, cover_settled = false, under_fire_until = 0,
 		smoke_goal = Vector3.ZERO, smoke_move_after = 0, smoke_move_until = 0,
 		vehicle_goal = Vector3.ZERO, rally_after = 0, return_quad = 0,
 		drive_avoid_until = 0,
@@ -849,6 +853,8 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 		var recent: Array = actor.contributors.get(source, [0, -1000])
 		var accumulated := int(recent[0]) if tick - int(recent[1]) <= 600 else 0
 		actor.contributors[source] = [accumulated + old_hp - int(actor.hp), tick]
+		if id < 0:
+			actor.under_fire_until = tick + 125
 		if id < 0 and actor.target == 0 and tick >= actor.impact_until and impulse.slide(Vector3.UP).length_squared() > 0.01:
 			actor.impact_heading = atan2(impulse.x, impulse.z) + randf_range(-0.31, 0.31)
 			actor.impact_after = tick + randi_range(11, 20)
@@ -920,7 +926,7 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 			feedback.append([member, 3])
 	if attacker.hp <= 0:
 		return
-	attacker.chain = attacker.chain + 1 if tick - attacker.last_kill <= 270 else 1
+	attacker.chain = attacker.chain + 1 if tick - attacker.last_kill <= KILL_CHAIN_TICKS else 1
 	attacker.last_kill = tick
 	if members.has(source):
 		match int(attacker.chain):
@@ -1303,7 +1309,7 @@ func foliage_blocks(from: Vector3, to: Vector3) -> bool:
 	return map_id == 1 and Forest.foliage_blocks(from, to)
 
 func bot_can_see(from: Vector3, to: Vector3) -> bool:
-	return not smoke_blocks(from, to) and not foliage_blocks(from, to) and Arena.world_hit(from, to).is_equal_approx(to)
+	return not smoke_blocks(from, to) and Arena.world_hit(from, to).is_equal_approx(to) and not foliage_blocks(from, to)
 
 func bot_sees_target(actor: Dictionary, from: Vector3, point: Vector3, tracking: bool) -> bool:
 	var offset := point - from
@@ -1322,55 +1328,81 @@ func report_gunfire(shooter: int, team: int, at: Vector3, weapon: int) -> void:
 		if id >= 0 or id == shooter or bot.hp <= 0 or bot.team == team or bot.target != 0 or tick < bot.heard_check:
 			continue
 		var ear := Arena.sight_position(bot, bot.yaw)
-		var offset := at - ear
-		var distance := offset.length()
-		if distance < 0.2 or distance > radius:
-			continue
-		bot.heard_check = tick + 8
-		var muffled := not Arena.world_hit(ear, at).is_equal_approx(at)
-		if distance > radius * (0.63 if muffled else 1.0):
-			continue
-		var uncertainty := lerpf(0.10, 0.40, distance / radius) + (0.14 if muffled else 0.0)
-		var direction := offset.slide(Vector3.UP).normalized().rotated(Vector3.UP, randf_range(-uncertainty, uncertainty))
-		bot.heard_heading = atan2(-direction.x, -direction.z)
-		var search := Vector3(bot.p) + direction * clampf(distance * randf_range(0.35, 0.65), 2.4, 12.0)
-		search.y = Arena.floor_height(search, bot.p.y + Arena.STEP_HEIGHT + Arena.FLOOR_EPSILON)
-		bot.heard_location = search
-		bot.heard_after = tick + randi_range(10, 19)
-		bot.heard_until = tick + randi_range(96, 160)
-		bot.heard_check = tick + 105
+		record_bot_sound(bot, ear, at, radius, 0.63, false)
+
+func record_bot_sound(bot: Dictionary, ear: Vector3, at: Vector3, radius: float, through_cover: float, footsteps: bool) -> void:
+	var offset := at - ear
+	var distance := offset.length()
+	if distance < 0.2 or distance > radius:
+		return
+	bot.heard_check = tick + 8
+	var muffled := not Arena.world_hit(ear, at).is_equal_approx(at)
+	if distance > radius * (through_cover if muffled else 1.0):
+		return
+	var uncertainty := lerpf(0.10, 0.40, distance / radius) + (0.14 if muffled else 0.0)
+	var direction := offset.slide(Vector3.UP).normalized().rotated(Vector3.UP, randf_range(-uncertainty, uncertainty))
+	bot.heard_heading = atan2(-direction.x, -direction.z)
+	var search := Vector3(bot.p) + direction * clampf(distance * randf_range(0.35, 0.65), 2.4, 12.0)
+	search.y = Arena.floor_height(search, bot.p.y + Arena.STEP_HEIGHT + Arena.FLOOR_EPSILON)
+	bot.heard_location = search
+	bot.heard_after = tick + (randi_range(8, 15) if footsteps else randi_range(10, 19))
+	bot.heard_until = tick + (85 if footsteps else randi_range(96, 160))
+	bot.heard_check = tick + (68 if footsteps else 105)
 
 func bot_target_point(opponent: Dictionary) -> Vector3:
 	return Vector3(opponent.p) + Vector3.UP * Arena.actor_eye(opponent) * 0.72
+
+func bot_visible_sample(actor: Dictionary, from: Vector3, opponent: Dictionary, tracking: bool) -> Vector3:
+	var torso := bot_target_point(opponent)
+	if bot_sees_target(actor, from, torso, tracking):
+		return torso
+	# A helmet above a parapet can be visible even when the torso is covered.
+	if from.distance_squared_to(torso) < (1296.0 if tracking else 576.0):
+		var head := Vector3(opponent.p) + Vector3.UP * Arena.actor_eye(opponent)
+		if bot_sees_target(actor, from, head, tracking):
+			return head
+	return Vector3.INF
 
 func refresh_bot_target(id: int, actor: Dictionary, from: Vector3, sniper: bool) -> Dictionary:
 	var scan := tick % 6 == posmod(id, 6)
 	var sight_range := (79.0 if sniper else 56.0) if map_id == 1 else (43.0 if sniper else 31.0)
 	var enemy: Dictionary = actors.get(actor.target, {})
 	if not enemy.is_empty() and bot_enemy_alive(actor, actor.target, actor.bot_seen_life):
-		var point := bot_target_point(enemy)
-		if from.distance_to(point) <= sight_range + 8.0 and bot_sees_target(actor, from, point, true):
-			remember_bot_target(actor, enemy, point, scan)
-			return enemy
+		if from.distance_to(bot_target_point(enemy)) <= sight_range + 8.0:
+			var point := bot_visible_sample(actor, from, enemy, true)
+			if point.is_finite():
+				remember_bot_target(actor, enemy, point, scan)
+				return enemy
 	actor.target = 0
 	if not scan:
 		return {}
 	var best := sight_range
 	var candidate := 0
+	var seen_point := Vector3.ZERO
+	var seen_distance := INF
 	for other: int in actors:
 		var opponent: Dictionary = actors[other]
 		if opponent.team == actor.team or opponent.hp <= 0:
 			continue
 		var point := bot_target_point(opponent)
 		var distance := from.distance_to(point)
-		if distance < best and bot_sees_target(actor, from, point, false):
-			best = distance
+		var rank := distance * (0.82 if other == actor.notice_id else 1.0)
+		if distance >= sight_range or rank >= best:
+			continue
+		var sample := bot_visible_sample(actor, from, opponent, false)
+		if sample.is_finite():
+			best = rank
 			candidate = other
+			seen_point = sample
+			seen_distance = distance
 	if candidate == 0:
 		actor.notice_id = 0
+		listen_for_steps(id, actor, from)
 		return {}
 	enemy = actors[candidate]
-	var required := 4 + posmod(id, 4) if best < 3.2 else (10 + posmod(id, 7) if best < 12.0 else 16 + posmod(id, 10))
+	var required := 4 + posmod(id, 4) if seen_distance < 3.2 else (10 + posmod(id, 7) if seen_distance < 12.0 else 16 + posmod(id, 10))
+	if enemy.sprint and seen_distance >= 3.2:
+		required -= 4
 	if actor.notice_id != candidate or actor.notice_life != enemy.life or tick - actor.notice_sample > 6:
 		actor.notice_id = candidate
 		actor.notice_life = enemy.life
@@ -1380,9 +1412,26 @@ func refresh_bot_target(id: int, actor: Dictionary, from: Vector3, sniper: bool)
 		return {}
 	actor.target = candidate
 	actor.notice_id = 0
-	actor.aim_after = tick + (5 + posmod(id, 5) if best < 3.2 else 8 + posmod(id, 10))
-	remember_bot_target(actor, enemy, bot_target_point(enemy), true)
+	actor.aim_after = tick + (5 + posmod(id, 5) if seen_distance < 3.2 else 8 + posmod(id, 10))
+	remember_bot_target(actor, enemy, seen_point, true)
 	return enemy
+
+func listen_for_steps(id: int, actor: Dictionary, ear: Vector3) -> void:
+	if tick < actor.heard_check or tick < actor.heard_until or actor.sprint:
+		return
+	var source := Vector3.ZERO
+	var nearest := 169.0
+	for other: int in actors:
+		var opponent: Dictionary = actors[other]
+		if other == id or opponent.team == actor.team or opponent.hp <= 0 or not opponent.sprint:
+			continue
+		var foot: Vector3 = opponent.p + Vector3.UP * 0.35
+		var distance := ear.distance_squared_to(foot)
+		if distance < nearest:
+			nearest = distance
+			source = foot
+	if nearest < 169.0:
+		record_bot_sound(actor, ear, source, 13.0, 0.51, true)
 
 func remember_bot_target(actor: Dictionary, enemy: Dictionary, point: Vector3, sample: bool) -> void:
 	actor.bot_seen = enemy.p
@@ -1462,6 +1511,9 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 	var primary: int = actor.loadout[0]
 	var sniper := primary in Equipment.SNIPERS and bool(slot_mask & 1)
 	var enemy := refresh_bot_target(id, actor, from, sniper)
+	var protection := bot_protect(id, actor, enemy)
+	if not protection.is_empty():
+		return protection
 	if not enemy.is_empty():
 		actor.impact_until = 0
 		actor.heard_until = 0
@@ -1487,10 +1539,10 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 			return [Arena.CROUCH, rotate_toward(yaw, actor.impact_heading, 0.055), move_toward(pitch, 0.0, 0.06)]
 	if actor.mount <= 0 and tick >= actor.heard_after and tick < actor.heard_until:
 		var heading := rotate_toward(yaw, actor.heard_heading, 0.065)
-		if actor.mount < 0 or tick < actor.heard_after + 36 or absf(angle_difference(heading, actor.heard_heading)) > 0.45:
+		if actor.mount < 0 or tick < actor.heard_after + 24 or absf(angle_difference(heading, actor.heard_heading)) > 0.45:
 			return [Arena.CROUCH, heading, move_toward(pitch, 0.0, 0.045)]
 		if position.distance_squared_to(actor.heard_location) > 4.0:
-			return bot_walk(actor, actor.heard_location, 29, false)
+			return bot_walk(actor, actor.heard_location, 29, not sniper and position.distance_squared_to(actor.heard_location) > 49.0 and posmod(id, 3) != 0)
 
 	if actor.mount > 0:
 		if actor.seat == 0:
@@ -1506,6 +1558,10 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 		var utility := bot_utility(id, actor, from, point, false)
 		if not utility.is_empty():
 			return utility
+	if actor.mount == 0 and not sniper and lost_since < 155:
+		var search := bot_search(id, actor, primary, lost_since)
+		if not search.is_empty():
+			return search
 	var returning: bool = actor.return_quad > 0 and tick >= actor.rally_after and lost_since > 82
 	if (not vehicles.is_empty() and actor.mount == 0 and tick >= actor.drive_avoid_until
 			and (returning or tick - actor.last_interact > 145)
@@ -1532,7 +1588,7 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 				if seat_index == 1:
 					return [0, yaw, pitch]
 				return bot_drive(id, actor, point)
-			return bot_walk(actor, parking.p, 21, false)
+			return bot_walk(actor, parking.p, 21, best_distance > 5.2)
 	if sniper and posmod(id, 3) != 1 and posmod(tick + id * 41, 1860) < 1370:
 		var post := sniper_position(actor, point)
 		if post[1]:
@@ -1551,8 +1607,6 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 					and position.z >= top.z - 3.40 and position.z < top.z + 0.15:
 				actor.ladder_down = true
 				return bot_approach_ladder(actor, top - Vector3.BACK * Arena.LADDER_LANDING, true)
-	if lost_since < 180 and primary in Equipment.SHOTGUNS:
-		return bot_walk(actor, actor.bot_seen, 22, true)
 	if goal_index < locations.size() and position.distance_squared_to(point) < 121.0:
 		return bot_hold_flag(id, actor, goal_index, point)
 	if map_id == 1 and goal_index < locations.size():
@@ -1687,7 +1741,7 @@ func bot_hold_flag(id: int, actor: Dictionary, flag: int, point: Vector3) -> Arr
 				actor.station = spot
 	var station: Vector3 = actor.station
 	if position.distance_squared_to(station) > 0.85:
-		return bot_walk(actor, station, flag, false)
+		return bot_walk(actor, station, flag, not defending and position.distance_squared_to(station) > 19.0)
 	var outward := (station - point).slide(Vector3.UP)
 	var heading := atan2(-outward.x, -outward.z) if not outward.is_zero_approx() else id * 2.4
 	heading += sin(float(tick) * 0.016 + id) * 0.17
@@ -1696,7 +1750,8 @@ func bot_hold_flag(id: int, actor: Dictionary, flag: int, point: Vector3) -> Arr
 func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) -> Array:
 	var position: Vector3 = actor.p
 	var delta := point - position
-	var close := delta.length_squared() <= 8.0 and absf(delta.y) <= 0.65 and Navigation.clear_walk(position, point)
+	var direct_range := 49.0 if goal_index == BOT_COVER_GOAL else 8.0
+	var close := delta.length_squared() <= direct_range and absf(delta.y) <= 0.65 and Navigation.clear_walk(position, point)
 	var moved_goal: bool = Vector3(actor.nav_point).distance_squared_to(point) > (0.50 if goal_index < 10 else 7.0)
 	if actor.nav_goal != goal_index or moved_goal or (tick >= actor.nav_check and not close):
 		actor.nav_goal = goal_index
@@ -1809,17 +1864,101 @@ func bot_approach_ladder(actor: Dictionary, point: Vector3, down: bool) -> Array
 	yaw = rotate_toward(yaw, heading, 0.22)
 	return [1 if absf(angle_difference(yaw, heading)) < 0.40 else 0, yaw, 0.0]
 
+func bot_protect(id: int, actor: Dictionary, enemy: Dictionary) -> Array:
+	if actor.mount != 0 or actor.throw_at > 0:
+		return []
+	var position: Vector3 = actor.p
+	if not enemy.is_empty() and position.distance_squared_to(enemy.p) < 30.0:
+		actor.cover_until = 0
+		return []
+	var slot: int = actor.weapon
+	var needs_reload: bool = actor.reload > 0 or (actor.magazines[slot] < 2 and actor.reserve[slot] > 0)
+	var pressure: bool = tick < actor.under_fire_until and (actor.hp <= 68 or posmod(id, 4) == 0)
+	if tick >= actor.cover_until and tick >= actor.cover_check and (needs_reload or pressure):
+		actor.cover_check = tick + 59 + posmod(id, 19)
+		var threat: Vector3 = actor.bot_seen if tick - actor.bot_seen_tick < 145 else Vector3.INF
+		if not threat.is_finite() and tick < actor.impact_until:
+			threat = position + Arena.direction(actor.impact_heading, 0.0) * 13.0
+		if threat.is_finite():
+			var spot := bot_cover_point(id, actor, threat)
+			if spot.is_finite():
+				actor.cover_point = spot
+				actor.cover_yaw = atan2(spot.x - threat.x, spot.z - threat.z)
+				actor.cover_until = tick + 113
+				actor.cover_settled = false
+	if tick >= actor.cover_until:
+		return []
+	if position.distance_squared_to(actor.cover_point) > 1.18:
+		return bot_walk(actor, actor.cover_point, BOT_COVER_GOAL, true)
+	if not actor.cover_settled:
+		actor.cover_settled = true
+		actor.cover_until = tick + (56 if needs_reload else 37)
+	var keys := Arena.CROUCH | (Arena.RELOAD if needs_reload else 0)
+	return [keys, rotate_toward(float(actor.yaw), float(actor.cover_yaw), 0.065), move_toward(float(actor.pitch), 0.0, 0.04)]
+
+func bot_cover_point(id: int, actor: Dictionary, threat: Vector3) -> Vector3:
+	var position: Vector3 = actor.p
+	var away := (position - threat).slide(Vector3.UP).normalized()
+	if away.is_zero_approx():
+		return Vector3.INF
+	var origin := threat + Vector3.UP * 1.25
+	var current_eye := position + Vector3.UP * 1.40
+	if not Arena.world_hit(origin, current_eye).is_equal_approx(current_eye):
+		return Vector3.INF
+	var fires := active_fire(position, 12.0)
+	var side := 1.0 if posmod(id, 2) == 0 else -1.0
+	var best := INF
+	var cover := Vector3.INF
+	for angle: float in [0.0, 0.68, -0.68, 1.32, -1.32, 1.85, -1.85]:
+		var heading := away.rotated(Vector3.UP, angle * side)
+		for distance: float in [3.4, 6.2]:
+			var spot := position + heading * distance
+			if maxf(absf(spot.x), absf(spot.z)) > Arena.bounds() - 0.5:
+				continue
+			spot.y = Arena.floor_height(spot, position.y + Arena.STEP_HEIGHT + Arena.FLOOR_EPSILON)
+			if Arena.body_blocked(spot, Arena.body_height(0), 0.37) or not Navigation.clear_walk(position, spot):
+				continue
+			var eye := spot + Vector3.UP * 1.02
+			var wall := Arena.world_hit(origin, eye)
+			if wall.is_equal_approx(eye) or wall.distance_squared_to(eye) < 0.22:
+				continue
+			if not fires.is_empty() and fire_on_stride(position, spot, fires):
+				continue
+			var rank := distance * 0.7 + absf(angle) - minf(wall.distance_to(eye), 5.0) * 0.2
+			if rank < best:
+				best = rank
+				cover = spot
+	return cover
+
+func bot_search(id: int, actor: Dictionary, primary: int, lost_since: int) -> Array:
+	var aggressive := primary in Equipment.SHOTGUNS or primary == Equipment.UMP or posmod(id, 4) == 1
+	if not aggressive and lost_since > 82:
+		return []
+	var position: Vector3 = actor.p
+	var last: Vector3 = actor.bot_seen
+	var offset := last - position
+	if offset.length_squared() > (576.0 if aggressive else 169.0):
+		return []
+	if offset.length_squared() > 7.0:
+		return bot_walk(actor, last, BOT_SEARCH_GOAL, aggressive and offset.length_squared() > 36.0)
+	var heading: float = actor.yaw + sin(float(tick) * 0.081 + id) * 0.034
+	return [Arena.CROUCH, wrapf(heading, -PI, PI), move_toward(float(actor.pitch), 0.0, 0.045)]
+
 func bot_fight(id: int, actor: Dictionary, enemy: Dictionary, aim: Vector3) -> Array:
 	var primary: int = actor.loadout[0] if (slot_mask & 1) != 0 else actor.loadout[1]
-	if primary in Equipment.SHOTGUNS and aim.length() > (14.0 if primary == Equipment.NOVA else 8.5) and actor.mount == 0:
+	var shotgun := primary in Equipment.SHOTGUNS
+	var rushing := shotgun or primary == Equipment.UMP or (posmod(id, 4) == 1 and primary in [0, Equipment.M4])
+	var range_to_enemy := aim.length()
+	var engage := (13.5 if primary == Equipment.NOVA else 8.0) if shotgun else (14.0 if primary == Equipment.UMP else 18.0)
+	if rushing and range_to_enemy > engage and actor.mount == 0 and (shotgun or actor.hp > 58):
 		var position: Vector3 = actor.p
 		var direct: Vector3 = enemy.p
 		var side := aim.slide(Vector3.UP).normalized().cross(Vector3.UP)
-		var flank := direct + side * (3.4 if posmod(id, 2) == 0 else -3.4)
-		flank.y = Arena.ground(flank.x, flank.z)
+		var flank := direct - aim.slide(Vector3.UP).normalized() * 3.2 + side * (3.7 if posmod(id, 2) == 0 else -3.7)
+		flank.y = Arena.floor_height(flank, direct.y + Arena.STEP_HEIGHT + Arena.FLOOR_EPSILON)
 		if aim.length() > 15.0 and absf(position.y - direct.y) < 1.3 and not Arena.body_blocked(flank, Arena.body_height(0)):
 			direct = flank
-		return bot_walk(actor, direct, 23, true)
+		return bot_walk(actor, direct, 23, range_to_enemy > engage + 2.5)
 	return bot_shoot(id, actor, aim)
 
 func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
