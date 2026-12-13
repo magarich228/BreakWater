@@ -16,6 +16,7 @@ var view: Node3D
 var updates := UpdateClient.new()
 var server_address := ""
 var server_port := 0
+var ping_refresh := 0.0
 
 var command_id := 0
 var acknowledged_command := 0
@@ -83,6 +84,8 @@ func _physics_process(_delta: float) -> void:
 func connect_to_server(address: String, port: int) -> void:
 	updates.cancel()
 	connected = false
+	ping_refresh = 0.0
+	view.set_ping()
 	server_address = address
 	server_port = port
 	if multiplayer.has_multiplayer_peer():
@@ -108,6 +111,7 @@ func finish_connection(message: String) -> void:
 func _lost() -> void:
 	updates.cancel()
 	connected = false
+	view.set_ping()
 	multiplayer.multiplayer_peer = null
 	reset_match()
 	view.show_rooms([])
@@ -527,6 +531,15 @@ func simulate_input(keys: int, heading: float) -> void:
 		Arena.move(local, keys, heading)
 
 func _process(delta: float) -> void:
+	if connected:
+		ping_refresh -= delta
+		if ping_refresh <= 0.0:
+			ping_refresh = 1.0
+			var network := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+			if network != null and network.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+				var server := network.get_peer(1)
+				if server != null:
+					view.set_ping(roundi(server.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)))
 	if frames.is_empty():
 		return
 	if view.scoreboard.visible and not Input.is_physical_key_pressed(KEY_TAB):

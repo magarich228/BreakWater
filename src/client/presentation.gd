@@ -134,6 +134,7 @@ var menu := PanelContainer.new()
 var pause_panel := PanelContainer.new()
 var hud := Control.new()
 var status := Label.new()
+var ping_label := Label.new()
 var address := LineEdit.new()
 var port := SpinBox.new()
 var code := LineEdit.new()
@@ -414,6 +415,15 @@ func make_interface() -> void:
 	theme.set_constant("outline_size", "Label", 4)
 	theme.set_stylebox("panel", "PanelContainer", panel_style())
 	root.theme = theme
+	root.add_child(ping_label)
+	ping_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	ping_label.offset_left = -158
+	ping_label.offset_right = -24
+	ping_label.offset_top = 12
+	ping_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ping_label.add_theme_font_size_override("font_size", 15)
+	ping_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_ping()
 
 	root.add_child(menu)
 	menu.position = Vector2(44, 38)
@@ -840,6 +850,9 @@ func set_status(message: String, online: bool, busy: bool = false) -> void:
 	create_button.disabled = not online
 	join_button.disabled = not online
 	connect_button.disabled = online or busy
+
+func set_ping(milliseconds: int = -1) -> void:
+	ping_label.text = "Пинг: —" if milliseconds < 0 else "Пинг: %d мс" % milliseconds
 
 func connect_clicked() -> void:
 	if address.text.strip_edges().is_empty():
