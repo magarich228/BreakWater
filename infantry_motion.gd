@@ -14,7 +14,7 @@ var initialized := false
 var moving := 0.0
 var feet := [{}, {}]
 
-func update(rig: Node3D, actor: Dictionary, delta: float) -> bool:
+func update(rig: Node3D, actor: Dictionary, delta: float, detailed: bool = true) -> bool:
 	var position: Vector3 = actor.p
 	var velocity: Vector2 = actor.planar
 	var speed := velocity.length() if actor.mount == 0 else 0.0
@@ -23,7 +23,7 @@ func update(rig: Node3D, actor: Dictionary, delta: float) -> bool:
 	crouch = lerpf(crouch, float(actor.stance == 1), smoothing)
 	prone = lerpf(prone, float(actor.stance == 2), 1.0 - exp(-delta * 11.0))
 	moving = lerpf(moving, clampf(speed / 3.2, 0.0, 1.0), 1.0 - exp(-delta * 14.0))
-	var on_ground: bool = Arena.grounded_at(position, actor.v) or actor.mount != 0
+	var on_ground: bool = actor.mount != 0 or (Arena.grounded_at(position, actor.v) if detailed else absf(actor.v) < 0.1)
 	air = lerpf(air, float(not on_ground), 1.0 - exp(-delta * 17.0))
 	load *= exp(-delta * 10.0)
 	var landing := initialized and on_ground and not grounded and vertical < -1.6
@@ -68,6 +68,11 @@ func update(rig: Node3D, actor: Dictionary, delta: float) -> bool:
 			shin.rotation.y = lerpf(shin.rotation.y, 0.0, smoothing)
 			shin.rotation.z = lerpf(shin.rotation.z, 0.0, smoothing)
 			foot.rotation = foot.rotation.lerp(Vector3(lerpf(0.14, -0.30, up), 0, 0), smoothing)
+		elif not detailed:
+			feet[index].clear()
+			leg.rotation = leg.rotation.lerp(Vector3(stride * factor * 0.55 + crouch * 0.55, 0, factor * 0.06), smoothing)
+			shin.rotation = shin.rotation.lerp(Vector3(-maxf(0.0, -stride * factor) * 0.7 - crouch * 0.74, 0, 0), smoothing)
+			foot.rotation = foot.rotation.lerp(Vector3.ZERO, smoothing)
 		else:
 			var rest := position + Vector3(factor * lerpf(0.13, 0.18, crouch), 0, 0.012).rotated(Vector3.UP, rig.global_rotation.y)
 			var stance_time := lerpf(0.53, 0.29, run)

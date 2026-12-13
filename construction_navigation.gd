@@ -84,7 +84,61 @@ static func build_ground() -> AStar3D:
 			var b := nav.get_point_position(tiles[next])
 			if absf(a.y - b.y) <= 1.25 and clear_walk(a, b):
 				nav.connect_points(tiles[tile], tiles[next])
+	link_forest_buildings(nav)
 	return nav
+
+static func link_forest_buildings(nav: AStar3D) -> void:
+	var floors := {}
+	for deck: AABB in Arena.Forest.decks:
+		var height := deck.end.y
+		for x in range(ceili(deck.position.x + 0.24), floori(deck.end.x - 0.24) + 1):
+			for z in range(ceili(deck.position.z + 0.24), floori(deck.end.z - 0.24) + 1):
+				var key := Vector3i(x, roundi(height * 100.0), z)
+				var at := Vector3(x, height, z)
+				if not floors.has(key) and not Arena.body_blocked(at, Arena.body_height(0)):
+					var id := nav.get_available_point_id()
+					nav.add_point(id, at)
+					floors[key] = id
+	for key: Vector3i in floors:
+		var id: int = floors[key]
+		for offset: Vector3i in [Vector3i(1,0,0), Vector3i(0,0,1)]:
+			if not floors.has(key + offset):
+				continue
+			var other: int = floors[key + offset]
+			if clear_walk(nav.get_point_position(id), nav.get_point_position(other)):
+				nav.connect_points(id, other)
+	for flight: Array in Arena.Forest.stairs:
+		var start: Vector3 = flight[0]
+		var finish: Vector3 = flight[1]
+		var heading := (finish - start).slide(Vector3.UP).normalized()
+		var first_links := forest_landing(nav, start - heading * 0.62)
+		var last_links := forest_landing(nav, finish + heading * 0.44)
+		var previous := -1
+		for section: Array in StairGeometry.sections(start, finish):
+			var begin: Vector3 = section[0]
+			var end: Vector3 = section[1]
+			var steps := maxi(1, ceili(begin.distance_to(end) / 0.55))
+			for step in range(steps + 1):
+				var at := begin.lerp(end, float(step) / steps)
+				at.y = Arena.floor_height(at, at.y + Arena.STEP_HEIGHT + Arena.FLOOR_EPSILON, 0.10)
+				var id := nav.get_available_point_id()
+				nav.add_point(id, at)
+				if previous >= 0:
+					nav.connect_points(previous, id)
+				else:
+					for landing in first_links:
+						nav.connect_points(id, landing)
+				previous = id
+		for landing in last_links:
+			nav.connect_points(previous, landing)
+
+static func forest_landing(nav: AStar3D, at: Vector3) -> PackedInt64Array:
+	var result := PackedInt64Array()
+	for id in nav.get_point_ids():
+		var point := nav.get_point_position(id)
+		if absf(at.y - point.y) < 0.30 and at.distance_squared_to(point) < 6.25 and clear_walk(at, point):
+			result.append(id)
+	return result
 
 static func build() -> AStar3D:
 	var nav := AStar3D.new()

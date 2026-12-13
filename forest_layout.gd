@@ -5,8 +5,17 @@ const StairGeometry = preload("res://stair_geometry.gd")
 const RUNG_SPACING := 0.30
 const LIMIT := 104.0
 const TERRAIN_STRIDE := 2
-const FLAGS := [Vector3(-39, 3.2, 9), Vector3(3, 5.6, -23), Vector3(36, 4.0, 18),
+const BASES := [Vector3(-39, 3.2, 9), Vector3(3, 5.6, -23), Vector3(36, 4.0, 18),
 	Vector3(-87, 4.3, -79), Vector3(87, 4.7, 79)]
+const FLAGS := [BASES[0], BASES[1] + Vector3(0, 6, 0), BASES[2], BASES[3], BASES[4]]
+const BASE_NAMES := ["Склад", "Общежитие", "Радиовышка", "Блокпост", "Лесопилка"]
+const RESPAWN_OFFSETS := [
+	[Vector3(-9.0,0,4.0), Vector3(9.0,0,3.8), Vector3(-3.2,0,-6.8)],
+	[Vector3(-4.5,0,2.4), Vector3(4.5,0,-2.4), Vector3(2.6,0,4.3)],
+	[Vector3(-6.0,0,-3.0), Vector3(5.3,0,-4.0), Vector3(-5.0,0,3.3)],
+	[Vector3(5.8,0,3.7), Vector3(-4.8,0,4.8), Vector3(0,0,5.5)],
+	[Vector3(-5.0,0,-4.0), Vector3(5.1,0,3.5), Vector3(2.3,0,-5.7)],
+]
 const SPAWNS := [Vector3(-93, 0, 68), Vector3(93, 0, -68)]
 const ROADS := [
 	[Vector2(-93, 68), Vector2(-96, 46), Vector2(-87, 29), Vector2(-94, 6), Vector2(-93, -30),
@@ -47,6 +56,7 @@ static var solids: Array[AABB] = []
 static var objects: Array = []
 static var mounts: Array[Vector3] = []
 static var stairs: Array = []
+static var decks: Array[AABB] = []
 static var ladders: Array = []
 static var stair_rails: Array[Hull] = []
 static var stair_rail_mesh: BoxMesh
@@ -87,7 +97,7 @@ static func terrain_height(x: float, z: float) -> float:
 	for ridge: Vector4 in RIDGES:
 		var distance := point.distance_to(Vector2(ridge.x, ridge.y))
 		h += ridge.w * (1.0 - smoothstep(0.0, ridge.z, distance))
-	for flag: Vector3 in FLAGS:
+	for flag: Vector3 in BASES:
 		var weight := 1.0 - smoothstep(13.0, 20.0, point.distance_to(Vector2(flag.x, flag.z)))
 		h = lerpf(h, flag.y, weight)
 	for base: Vector3 in SPAWNS:
@@ -136,8 +146,11 @@ static func build() -> void:
 	stair_rail_mesh.size = Vector3.ONE
 	canopy_mesh = make_canopy_mesh()
 	canopy_vertices = canopy_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	for index in range(FLAGS.size()):
-		base(FLAGS[index], index < 3)
+	depot(BASES[0])
+	residence(BASES[1])
+	relay_station(BASES[2])
+	checkpoint(BASES[3])
+	sawmill(BASES[4])
 	for at: Vector2 in REMOTE_TOWERS:
 		tower(Vector3(at.x, ground(at.x, at.y), at.y))
 	for edge: int in [-1, 1]:
@@ -193,7 +206,7 @@ static func index_box(cells: Dictionary, box: AABB) -> void:
 			cells[id].append(box)
 
 static func wilderness(at: Vector2) -> bool:
-	for flag: Vector3 in FLAGS + SPAWNS:
+	for flag: Vector3 in BASES + SPAWNS:
 		if at.distance_squared_to(Vector2(flag.x, flag.z)) < 225.0:
 			return false
 	for tower_at: Vector2 in REMOTE_TOWERS:
@@ -270,31 +283,91 @@ static func add_hull(mesh: Mesh, pose: Transform3D) -> Hull:
 	hulls[shape.bounds] = shape
 	return shape
 
-static func base(flag: Vector3, has_tower: bool) -> void:
-	var house := flag + Vector3(-6, 0, -5)
-	for level in [0.0, 2.8]:
-		add_box(house + Vector3(0, level + 1.36, -3.2), Vector3(8.7, 2.72, 0.34), "wall")
-		add_box(house + Vector3(-4.2, level + 1.36, 0), Vector3(0.34, 2.72, 6.4), "wall")
-		add_box(house + Vector3(4.2, level + 1.36, 0), Vector3(0.34, 2.72, 6.4), "wall")
-		for side in [-1, 1]:
-			add_box(house + Vector3(side * 2.7, level + 0.43, 3.2), Vector3(2.85, 0.86, 0.35), "wall")
-			add_box(house + Vector3(side * 2.7, level + 2.31, 3.2), Vector3(2.85, 0.78, 0.35), "wall")
-	add_box(house + Vector3(0, 2.68, 0), Vector3(8.6, 0.24, 6.4), "floor")
-	add_box(house + Vector3(0, 5.52, 0), Vector3(9.2, 0.30, 7.0), "roof")
-	add_box(house + Vector3(0, 2.67, 3.62), Vector3(2.45, 0.26, 1.02), "floor")
-	flight(house + Vector3(0, 0, 9.8), house + Vector3(0, 2.8, 4.1), 2.15)
-	if has_tower:
-		tower(flag + Vector3(7, 0, 6))
-	else:
-		add_box(flag + Vector3(6.7, 1.08, 3.9), Vector3(4.8, 2.2, 0.55), "timber")
-		add_box(flag + Vector3(8.9, 1.08, 1.9), Vector3(0.47, 2.2, 4.4), "timber")
-	for x: float in [-3.8, 0.0, 4.2]:
-		add_box(flag + Vector3(x, 0.48, 3.8 + absf(x) * 0.28), Vector3(2.6, 0.96, 0.74), "sand")
-	add_box(flag + Vector3(5.0, 1.13, -4.5), Vector3(3.9, 2.26, 0.34), "wall")
-	add_box(flag + Vector3(6.7, 1.13, -2.7), Vector3(0.35, 2.26, 3.25), "wall")
-	add_box(flag + Vector3(5.1, 2.27, -2.95), Vector3(4.0, 0.23, 3.56), "roof")
-	add_box(flag + Vector3(-2.2, 0.46, 1.6), Vector3(1.3, 0.92, 0.83), "crate")
-	mounts.append(flag + Vector3(0, 0, 3.25))
+static func depot(at: Vector3) -> void:
+	# Cargo doors on both ends and a third entrance behind the loading bays.
+	add_box(at + Vector3(0, 4.22, 0), Vector3(17, 0.36, 10.2), "roof")
+	for side: int in [-1, 1]:
+		for end: int in [-1, 1]:
+			add_box(at + Vector3(side * 8, 2, end * 3.58), Vector3(0.42, 4, 2.55), "steel")
+			add_box(at + Vector3(end * 5.7, 2, side * 4.85), Vector3(4.9, 4, 0.4), "steel")
+		add_box(at + Vector3(side * 4.65, 0.86, side * 2.1), Vector3(2.5, 1.72, 2.2), "crate")
+		add_box(at + Vector3(side * 10.3, 0.60, -side * 3.8), Vector3(0.72, 1.2, 4.2), "sand")
+	add_box(at + Vector3(1.8, 1.12, -3.67), Vector3(1.5, 2.24, 1.30), "crate")
+
+static func residence(at: Vector3) -> void:
+	for level in range(3):
+		var floor_at := at + Vector3.UP * (3.0 * level)
+		add_deck(floor_at + Vector3(0, 2.89, 0), Vector3(14.5, 0.22, 13.35), "roof" if level == 2 else "floor")
+		for side: int in [-1, 1]:
+			var front := floor_at + Vector3(0, 0, side * 6.5)
+			for wing: int in [-1, 1]:
+				window_band(front + Vector3(wing * 4.26, 0, 0), 5.55, false, "brick")
+			add_box(front + Vector3(0, 2.62 if level == 0 else 1.38, 0), Vector3(2.94, 0.54 if level == 0 else 2.76, 0.37), "brick")
+			var side_wall := floor_at + Vector3(side * 7.1, 0, 0)
+			var entry := side * (3.0 if level == 1 else (-5.0 if level == 2 else 1.0))
+			side_opening(side_wall, entry)
+		add_box(floor_at + Vector3(-3.55, 1.28, 1.65), Vector3(0.28, 2.56, 4.0), "brick")
+		add_box(floor_at + Vector3(3.4, 1.28, -2.05), Vector3(0.28, 2.56, 3.6), "brick")
+		add_box(floor_at + Vector3(4.5, 0.48, 2.0), Vector3(1.9, 0.96, 0.74), "crate")
+	for side: int in [-1, 1]:
+		var lower := at + Vector3(side * 8.95, 0, side * 10.1)
+		lower.y = ground(lower.x, lower.z)
+		var middle := at + Vector3(side * 8.95, 3, 3.0 * side)
+		var upper := at + Vector3(side * 8.95, 6, -5.0 * side)
+		for landing: Vector3 in [middle, upper]:
+			add_deck(landing - Vector3(side * 0.85, 0.11, 0), Vector3(3.9, 0.22, 2.28), "floor")
+		flight(lower, middle + Vector3.BACK * (1.13 * side), 1.85)
+		flight(middle - Vector3.BACK * (1.10 * side), upper + Vector3.BACK * (1.12 * side), 1.85)
+
+static func window_band(at: Vector3, width: float, across_z: bool, style: String) -> void:
+	var axis := Vector3.BACK if across_z else Vector3.RIGHT
+	var sides := Vector3(0.36, 0, width) if across_z else Vector3(width, 0, 0.36)
+	add_box(at + Vector3.UP * 0.50, sides + Vector3.UP, style)
+	add_box(at + Vector3.UP * 2.48, sides + Vector3.UP * 0.84, style)
+	for direction: int in [-1, 1]:
+		var jamb := Vector3(0.36, 1.08, 0.55) if across_z else Vector3(0.55, 1.08, 0.36)
+		add_box(at + axis * (width * 0.5 - 0.27) * direction + Vector3.UP * 1.53, jamb, style)
+
+static func side_opening(at: Vector3, entry: float) -> void:
+	for segment: Vector2 in [Vector2(-6.5, entry - 1.05), Vector2(entry + 1.05, 6.5)]:
+		var length := segment.y - segment.x
+		add_box(at + Vector3(0, 1.44, (segment.x + segment.y) * 0.5), Vector3(0.37, 2.88, length), "brick")
+	add_box(at + Vector3(0, 2.60, entry), Vector3(0.37, 0.56, 2.10), "brick")
+
+static func relay_station(at: Vector3) -> void:
+	tower(at + Vector3(1.5, 0, 6.6))
+	for side: int in [-1, 1]:
+		add_box(at + Vector3(side * 4.3, 0.56, 1.6), Vector3(0.76, 1.12, 4.3), "sand")
+		add_box(at + Vector3(side * 4.9, 1.15, -5.0), Vector3(2.1, 2.3, 2.6), "steel")
+		add_box(at + Vector3(side * 2.8, 0.52, 4.1), Vector3(2.1, 1.04, 0.65), "sand")
+	add_box(at + Vector3(-0.2, 1.0, -5), Vector3(3.2, 2, 0.37), "wall")
+
+static func checkpoint(at: Vector3) -> void:
+	# Bunker with two exits. The fixed gun can look through its long aperture.
+	add_box(at + Vector3(0, 3.02, -0.75), Vector3(12.8, 0.78, 6.35), "wall")
+	window_band(at + Vector3(0, 0, -3.65), 12.2, false, "wall")
+	for side: int in [-1, 1]:
+		add_box(at + Vector3(side * 6.15, 1.36, -1.8), Vector3(0.5, 2.72, 3.7), "wall")
+		add_box(at + Vector3(side * 3.25, 1.34, 2.2), Vector3(4.8, 2.68, 0.48), "wall")
+		add_box(at + Vector3(side * 4.1, 0.72, 6.4), Vector3(3.3, 1.44, 0.7), "sand")
+		add_box(at + Vector3(side * 7.7, 0.73, 1.8), Vector3(0.70, 1.46, 3.3), "sand")
+	mounts.append(at + Vector3(2.75, 0, -2.25))
+
+static func sawmill(at: Vector3) -> void:
+	add_box(at + Vector3(3.40, 3.42, -0.35), Vector3(6.6, 0.30, 10.8), "roof")
+	add_box(at + Vector3(6.35, 1.60, -0.35), Vector3(0.38, 3.2, 10.4), "timber")
+	for end: int in [-1, 1]:
+		add_box(at + Vector3(0.35, 1.59, end * 5.35), Vector3(0.31, 3.18, 0.32), "timber")
+		add_box(at + Vector3(-5.3, 0.78, end * 3.5), Vector3(4.3, 1.56, 1.14), "timber")
+		add_box(at + Vector3(3.9, 0.46, end * 4.25), Vector3(2.45, 0.92, 1.30), "crate")
+	add_box(at + Vector3(-6.7, 1.29, -7.0), Vector3(5.5, 2.58, 0.33), "steel")
+	add_box(at + Vector3(-8.9, 1.29, -4.95), Vector3(0.33, 2.58, 4.43), "steel")
+	add_box(at + Vector3(-6.6, 2.71, -5.1), Vector3(5.9, 0.28, 4.6), "roof")
+
+static func add_deck(center: Vector3, size: Vector3, style: String) -> void:
+	add_box(center, size, style)
+	if style != "roof":
+		decks.append(AABB(center - size * 0.5, size))
 
 static func tower(at: Vector3) -> void:
 	for side in [-1, 1]:

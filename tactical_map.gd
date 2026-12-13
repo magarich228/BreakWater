@@ -75,6 +75,13 @@ func _draw() -> void:
 				draw_arc(marker, radius + 3.0, -PI * 0.5, -PI * 0.5 + TAU * progress, 16, color, 2.0, true)
 		draw_string(ThemeDB.fallback_font, marker + Vector2(-4, 4), char(65 + index),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 13 if large else 10, Color("#111c20"))
+		if large and map_id == 1:
+			var title: String = Arena.Forest.BASE_NAMES[index]
+			var font := ThemeDB.fallback_font
+			var text_width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var label_at := marker + Vector2(16.0 if marker.x + text_width + 19.0 < area.end.x else -text_width - 16.0, 5.0)
+			draw_string_outline(font, label_at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color("#172327"))
+			draw_string(font, label_at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#eef3e8"))
 	for ally in allies:
 		var marker := project(area, lower, width, ally)
 		if area.grow(-4).has_point(marker):

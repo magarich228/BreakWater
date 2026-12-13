@@ -45,6 +45,9 @@ var quad_models: Dictionary = {}
 var gun_models: Dictionary = {}
 var interaction_hint := Label.new()
 var visible_quads: Dictionary = {}
+var soldier_templates: Dictionary[int, Node3D] = {}
+var third_person_material := StandardMaterial3D.new()
+var sun := DirectionalLight3D.new()
 var weapon_model := Node3D.new()
 var weapon_transition := WeaponTransition.new()
 var throw_gestures: Dictionary = {}
@@ -228,12 +231,13 @@ func make_world() -> void:
 	environment.environment.ambient_light_color = Color("#d4e4e6")
 	environment.environment.ambient_light_energy = 0.55
 	add_child(environment)
-	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -32, 0)
 	sun.light_color = Color("#ffdbaf")
 	sun.light_energy = 1.0
 	sun.shadow_enabled = true
 	add_child(sun)
+	third_person_material.vertex_color_use_as_albedo = true
+	third_person_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	load_map(0)
 	add_child(camera)
@@ -318,6 +322,7 @@ func load_map(id: int) -> void:
 	if map_id == id:
 		return
 	map_id = id
+	sun.directional_shadow_max_distance = 43.0 if id == 1 else 67.0
 	if is_instance_valid(map_root):
 		remove_child(map_root)
 		map_root.queue_free()
@@ -1055,6 +1060,7 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 				standing = old.lerp(standing, blend)
 			focus = standing
 		focus_killer(focus, delta)
+	camera.position = Arena.clear_camera_ground(camera.position)
 
 	for index in range(feed_entries.size() - 1, -1, -1):
 		var entry: Array = feed_entries[index]
@@ -1323,17 +1329,22 @@ func render_soldier(id: int, actor: Dictionary, place: Vector3, facing: float, d
 	if not grounded_actor and actor.recover > 0:
 		pose_get_up(model, actor.recover, actor.planar.length(), delta)
 		model.get_meta("weapon").hide()
-	if grounded_actor and not ragdolls.has(id):
+	var detailed_body := not audible or place.distance_squared_to(camera.position) < 42.0 * 42.0
+	if grounded_actor and detailed_body and not ragdolls.has(id):
 		ragdolls[id] = [make_ragdoll(actor, model, place), actor.life]
-	if grounded_actor:
+	if grounded_actor and ragdolls.has(id):
 		update_ragdoll(ragdolls[id][0], actor, place, delta)
+	elif grounded_actor:
+		model.rotation.y = actor.fall_yaw
+		pose_get_up(model, Arena.GET_UP_TICKS, 0.0, delta)
+		model.get_meta("weapon").hide()
 	elif ragdolls.has(id) and actor.recover > 0:
 		var assembly: Node3D = ragdolls[id][0]
 		if blend_ragdoll_to_stand(assembly, model, actor.recover):
 			remove_ragdoll(id)
 	elif ragdolls.has(id):
 		remove_ragdoll(id)
-	model.visible = not grounded_actor and not ragdolls.has(id)
+	model.visible = not ragdolls.has(id)
 	var driving: bool = actor.mount > 0 and actor.seat == 0
 	if not grounded_actor and driving:
 		model.get_meta("weapon").hide()
@@ -1440,9 +1451,25 @@ func smootherstep(from: float, to: float, value: float) -> float:
 	return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 
 func new_soldier(team: int) -> Node3D:
+	if not soldier_templates.has(team):
+		var template := make_soldier_rig(team)
+		template.hide()
+		add_child(template)
+		soldier_templates[team] = template
+	var body := soldier_templates[team].duplicate() as Node3D
+	add_child(body)
+	body.show()
+	var carried := build_carried_weapon(body.get_node("Rig"), 0)
+	body.set_meta("weapon", carried)
+	body.set_meta("weapon_slot", 0)
+	body.set_meta("motion", InfantryMotion.new())
+	body.set_meta("switch", WeaponTransition.new())
+	body.set_meta("kick", 0.0)
+	return body
+
+func make_soldier_rig(team: int) -> Node3D:
 	var body := Node3D.new()
 	body.set_meta("team", team)
-	add_child(body)
 	var rig := Node3D.new()
 	rig.name = "Rig"
 	body.add_child(rig)
@@ -1509,16 +1536,12 @@ func new_soldier(team: int) -> Node3D:
 		InfantryMesh.span(self, forearm, Vector3.ZERO, wrist, 0.064, 0.048, uniform.darkened(0.12))
 		InfantryMesh.span(self, forearm, wrist * 0.84, wrist * 1.20, 0.047, 0.043, webbing)
 		box(arm, Vector3(sign_x * 0.064, -0.036, -0.052), Vector3(0.027, 0.067, 0.073), color)
-	var carried := build_carried_weapon(rig, 0)
-	body.set_meta("weapon", carried)
-	body.set_meta("weapon_slot", 0)
-	body.set_meta("motion", InfantryMotion.new())
-	body.set_meta("switch", WeaponTransition.new())
-	body.set_meta("kick", 0.0)
+	InfantryMesh.bake_parts(rig, third_person_material)
 	return body
 
 func build_carried_weapon(rig: Node3D, slot: int) -> Node3D:
 	var carried := Armory.build(self, rig, slot)
+	InfantryMesh.bake_parts(carried, third_person_material)
 	if Equipment.slot_for(slot) == 1:
 		carried.scale *= 0.91
 		if slot == Equipment.DUAL:
@@ -1539,7 +1562,7 @@ func limb(rig: Node3D, segment_name: String, pivot: Vector3) -> Node3D:
 func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: float, audible: bool) -> void:
 	var rig: Node3D = model.get_node("Rig")
 	var motion: RefCounted = model.get_meta("motion")
-	var contact: bool = motion.update(rig, actor, delta)
+	var contact: bool = motion.update(rig, actor, delta, not audible or camera.position.distance_squared_to(model.position) < 26.0 * 26.0)
 	var running: float = motion.run
 	var gait: float = sin(motion.phase * TAU) * motion.moving * (1.0 - motion.air)
 	if contact and audible and model.visible and camera.position.distance_squared_to(model.position) < 225:

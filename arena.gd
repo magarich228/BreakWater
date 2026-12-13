@@ -5,9 +5,9 @@ const Forest = preload("res://forest_layout.gd")
 const Equipment = preload("res://equipment.gd")
 const Hull = preload("res://map_hull.gd")
 const MAP_NAMES := ["Недострой", "Сосновый рубеж"]
-const LOBBY_PROTOCOL := 784
-const MAX_BOTS := 32
-const MAX_ACTORS := MAX_BOTS + 1
+const LOBBY_PROTOCOL := 792
+const MAX_ACTORS := 32
+const MAX_BOTS := MAX_ACTORS - 1
 const TICK := 1.0 / 60.0
 const ACTOR_RADIUS := 0.28
 const STEP_HEIGHT := 0.25
@@ -75,6 +75,15 @@ static func direction(yaw: float, pitch: float) -> Vector3:
 
 static func ground(x: float, z: float) -> float:
 	return Forest.ground(x, z) if map_id == 1 else Layout.ground(x, z)
+
+static func clear_camera_ground(at: Vector3) -> Vector3:
+	# Include the near plane around the camera, not just its origin.
+	var minimum := ground(at.x, at.z)
+	for side: int in [-1, 1]:
+		for end: int in [-1, 1]:
+			minimum = maxf(minimum, ground(at.x + side * 0.11, at.z + end * 0.11))
+	at.y = maxf(at.y, minimum + 0.13)
+	return at
 
 static func over_box(point: Vector3, box: AABB, margin: float) -> bool:
 	return (point.x > box.position.x - margin and point.x < box.end.x + margin
