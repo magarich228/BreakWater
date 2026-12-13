@@ -1,0 +1,2108 @@
+extends RefCounted
+
+const Arena = preload("res://arena.gd")
+const Equipment = preload("res://equipment.gd")
+const Layout = preload("res://construction_layout.gd")
+const Forest = preload("res://forest_layout.gd")
+const Vehicle = preload("res://vehicle_sim.gd")
+const Grenade = preload("res://grenade_flight.gd")
+const Navigation = preload("res://construction_navigation.gd")
+const WIN_SCORE := 540
+const ROUND_TICKS := 15 * 60 * 60
+const INTERMISSION_TICKS := 9 * 60
+const PACK_LIFETIME := 2100
+const PACK_INTERVAL := 30
+const MED_BUDGET := 96
+const AMMO_BUDGET := 96
+const BOT_GRENADE_INTERVAL := 6 * 60
+
+var actors: Dictionary = {}
+var members: Dictionary = {}
+var owners := PackedInt32Array()
+var progress := PackedFloat32Array()
+var score := PackedInt32Array([0, 0])
+var winner := -1
+var round_number := 1
+var round_started := 0
+var restart_at := 0
+var tick := 0
+var bot_target: int
+var next_bot := -1
+var shots: Array = []
+var shot_id := 0
+var projectiles: Array = []
+var feedback: Array = []
+var eliminations: Array = []
+var first_blood := false
+var grenades: Array = []
+var grenade_id := 0
+var next_callsign := 0
+var slot_mask: int
+var respawn_ticks: int
+var zones: Array = []
+var packs: Array = []
+var map_id: int
+var vehicles: Dictionary = {}
+var gun_seats: Dictionary = {}
+
+func _init(fill_to: int, seconds: int = 3, allowed: int = Equipment.ALL, chosen_map: int = 0) -> void:
+	bot_target = clampi(fill_to, 0, Arena.MAX_BOTS) + 1
+	slot_mask = allowed if allowed > 0 and allowed <= Equipment.ALL and (allowed & 3) != 0 else Equipment.ALL
+	respawn_ticks = clampi(seconds, 0, 30) * 60
+	map_id = clampi(chosen_map, 0, Arena.MAP_NAMES.size() - 1)
+	Arena.select_map(map_id)
+	owners.resize(Arena.flags().size())
+	owners.fill(-1)
+	progress.resize(owners.size())
+	if map_id == 1:
+		for index in range(Forest.ATV_SPAWNS.size()):
+			var at: Vector2 = Forest.ATV_SPAWNS[index]
+			var yaw := -1.0 if at.x < 0 else 2.1
+			var point := Vector3(at.x, 0, at.y)
+			point.y = Vehicle.ground_wheels(point, yaw)
+			vehicles[index + 1] = Vehicle.make(index + 1, point, yaw)
+
+func join(peer: int) -> void:
+	Arena.select_map(map_id)
+	if members.has(peer) or members.size() >= Arena.MAX_ACTORS:
+		return
+	var team := smaller_team()
+	if actors.size() >= maxi(1, bot_target):
+		var replaced := find_bot(team)
+		if replaced == 0:
+			replaced = find_bot(1 - team)
+		if replaced != 0:
+			remove_bot(replaced)
+	members[peer] = true
+	var actor := spawn(peer, team)
+	actor.hp = 0
+	actor.waiting = true
+	actor.respawn = tick
+	actors[peer] = actor
+	fill_bots()
+
+func deploy(peer: int, life: int, loadout: Array, requested_team: int = -1) -> void:
+	Arena.select_map(map_id)
+	var actor: Dictionary = actors.get(peer, {})
+	if (winner >= 0 or actor.is_empty() or actor.hp > 0 or actor.life != life
+			or tick < actor.respawn or not Equipment.valid_loadout(loadout) or requested_team < -1 or requested_team > 1):
+		return
+	actor.loadout = loadout.duplicate()
+	var team: int = actor.team if requested_team < 0 else requested_team
+	actors[peer] = spawn(peer, team, actor)
+	if team != actor.team:
+		fill_bots()
+
+func leave(peer: int) -> void:
+	Arena.select_map(map_id)
+	if actors.has(peer):
+		dismount(peer, actors[peer], false)
+	members.erase(peer)
+	actors.erase(peer)
+	if not members.is_empty():
+		fill_bots()
+
+func fill_bots() -> void:
+	var humans := [0, 0]
+	var bots := [0, 0]
+	for id: int in actors:
+		var team: int = actors[id].team
+		if id < 0:
+			bots[team] += 1
+		else:
+			humans[team] += 1
+	var total := maxi(bot_target, members.size())
+	var blue := clampi(total / 2 + int(total % 2 == 1 and humans[0] > humans[1]), humans[0], total - humans[1])
+	var wanted := [blue - humans[0], total - blue - humans[1]]
+	for team in [0, 1]:
+		while bots[team] > wanted[team]:
+			var bot := find_bot(team)
+			if bots[1 - team] < wanted[1 - team]:
+				var old: Dictionary = actors[bot]
+				dismount(bot, old, false)
+				actors[bot] = spawn(bot, 1 - team, old)
+				bots[1 - team] += 1
+			else:
+				remove_bot(bot)
+			bots[team] -= 1
+	for team in [0, 1]:
+		while bots[team] < wanted[team]:
+			actors[next_bot] = spawn(next_bot, team)
+			next_bot -= 1
+			bots[team] += 1
+
+func smaller_team() -> int:
+	var balance := 0
+	for actor: Dictionary in actors.values():
+		balance += 1 if actor.team == 0 else -1
+	return 0 if balance <= 0 else 1
+
+func find_bot(team: int) -> int:
+	var candidate := 0
+	for id: int in actors:
+		if id < 0 and actors[id].team == team:
+			candidate = id
+			if actors[id].hp <= 0:
+				return id
+	return candidate
+
+func remove_bot(id: int) -> void:
+	dismount(id, actors[id], false)
+	actors.erase(id)
+
+func spawn(id: int, team: int, old: Dictionary = {}) -> Dictionary:
+	var base := spawn_position(id, team)
+	if old.is_empty():
+		next_callsign += 1
+	var kit: Array = old.get("loadout", Equipment.DEFAULT)
+	if id < 0:
+		var primary: Array = Equipment.SLOTS[0]
+		var secondary: Array = Equipment.SLOTS[1]
+		var utility: Array = Equipment.HAND_GRENADES
+		kit = [primary[posmod(id + floori(tick / 90.0), primary.size())], secondary[posmod(id, secondary.size())],
+			utility[posmod(-id - 1 + floori(tick / 1800.0), utility.size())], Equipment.LAUNCHER]
+	var enabled := []
+	for slot in [2, 3]:
+		if slot_mask & (1 << slot):
+			enabled.append(Equipment.selection(kit, slot))
+	var base_yaw := -1.0 if team == 0 else 2.1
+	if map_id == 0:
+		base_yaw = 0.0 if team == 0 else PI
+	return {
+		p = base, v = 0.0, stance = 0, team = team, down = 0, drift = Vector2.ZERO,
+		recover = 0, quiet_ticks = 0, fall_yaw = 0.0, sprint = false, raise_ticks = 0,
+		planar = Vector2.ZERO, lean = 0.0, chain = 0, last_kill = -1000,
+		yaw = base_yaw, pitch = 0.0, hp = 100,
+		ack = old.get("ack", 0), inbox = old.get("inbox", {}), gap = 0,
+		callsign = old.get("callsign", "%s %02d" % ["Бот" if id < 0 else "Боец", next_callsign]),
+		number = old.get("number", next_callsign), kills = old.get("kills", 0), deaths = old.get("deaths", 0),
+		assists = old.get("assists", 0), contributors = {},
+		last_keys = 0, last_command_tick = -10,
+		weapon = Equipment.first_weapon(kit, slot_mask), loadout = kit.duplicate(),
+		magazines = Equipment.CAPACITY.duplicate(), reserve = Equipment.RESERVE.duplicate(), reload = 0, cooldown = 0,
+		equip_until = 0,
+		respawn = 0, waiting = false, life = old.get("life", 0) + 1, fire_held = false, shell_wait_fire = false,
+		path = PackedVector3Array(), nav_goal = -1, aim_after = 0, target = 0,
+		bot_ready_at = tick + posmod(id * 17, 28),
+		nav_point = Vector3.ZERO, nav_check = 0, route_epoch = -1, approach = Vector3.ZERO,
+		station_flag = -1, station_defends = false, station = Vector3.ZERO,
+		objective = -1, objective_check = 0, flank = Vector3.ZERO, flank_until = 0, flanking = false,
+		grenade_held = false, throw_buttons = 0,
+		grenades_left = Equipment.MAX_GRENADES if (slot_mask & 4) and kit[2] in Equipment.HAND_GRENADES else 0,
+		supplies_left = [int(Equipment.AMMO_PACK in enabled), int(Equipment.MED_PACK in enabled)],
+		repair_vehicle = 0, grenade_resupply_at = 0, pack_heal_at = 0, pack_ammo_at = 0,
+		throw_at = 0, throw_aim = Vector2.ZERO, throw_short = false, cycle_until = 0,
+		throw_weapon = -1,
+		fire_escape = Vector3.ZERO, fire_escape_until = 0, fire_escape_repath = 0,
+		fire_detour = PackedVector3Array(), fire_detour_until = 0, fire_retry_at = 0,
+		fire_jump_until = 0, fire_jump_yaw = 0.0,
+		bot_grenade_after = 0, flash_until = 0, flash_recover_until = 0, flash_retreat = Vector3.ZERO,
+		throw_target = 0, throw_target_life = 0,
+		air_tuck = false, ladder = 0, ladder_down = false, mount = 0, seat = 0, drive_keys = 0, last_interact = -600,
+		kick = Vector2.ZERO, pressure = 0.0, shots_fired = 0, bot_seen = Vector3.ZERO, bot_seen_tick = -1000,
+		bot_seen_id = 0, bot_seen_life = 0,
+		notice_id = 0, notice_life = 0, notice_since = 0, notice_sample = -100,
+		bot_aim_point = Vector3.ZERO, bot_aim_velocity = Vector2.ZERO,
+		impact_heading = 0.0, impact_after = 0, impact_until = 0,
+		smoke_goal = Vector3.ZERO, smoke_move_after = 0, smoke_move_until = 0,
+		vehicle_goal = Vector3.ZERO, rally_after = 0, return_quad = 0,
+		drive_avoid_until = 0,
+	}
+
+func spawn_position(id: int, team: int) -> Vector3:
+	var pool: Array[Vector3] = []
+	for index in range(9):
+		var lane := posmod(id + index, 9) - 4
+		if map_id == 1:
+			pool.append(Forest.SPAWNS[team] + Vector3(0, 0, lane * 1.42))
+		else:
+			pool.append(Vector3(lane * 1.52, 0, 27.1 if team == 0 else -27.6))
+	var best := pool[0]
+	var base_count := pool.size()
+	var flag_points := Arena.flags()
+	for index in range(flag_points.size()):
+		if owners[index] == team:
+			if map_id == 1:
+				var flag: Vector3 = flag_points[index]
+				for offset in [Vector3(4.9, 0, -2.5), Vector3(-3.2, 0, 5.6), Vector3(4.1, 0, 5.2)]:
+					pool.append(flag + offset)
+			else:
+				pool.append_array(Layout.FLAG_SPAWNS[index])
+	var best_score := -INF
+	for index in range(pool.size()):
+		var point := pool[index]
+		point.y = Arena.floor_height(point, point.y + 0.05)
+		if Arena.body_blocked(point, Arena.body_height(0)):
+			continue
+		var eye := point + Vector3.UP * 1.56
+		var score_here := 23.0 if index >= base_count else 0.0
+		for actor: Dictionary in actors.values():
+			if actor.hp <= 0:
+				continue
+			var distance := point.distance_to(actor.p)
+			if actor.team == team:
+				if distance < 1.8:
+					score_here -= 9.0
+				continue
+			if distance < 7.0:
+				score_here -= (7.0 - distance) * 13.0
+			var enemy_eye: Vector3 = Arena.sight_position(actor, actor.yaw)
+			if Arena.world_hit(enemy_eye, eye).is_equal_approx(eye):
+				score_here -= 72.0 if index >= base_count else 50.0
+		if score_here > best_score:
+			best = point
+			best_score = score_here
+	return best
+
+func enqueue(peer: int, packet: PackedByteArray) -> void:
+	if not members.has(peer) or packet.is_empty() or packet.size() > 40 or packet.size() % 10 != 0:
+		return
+	var actor: Dictionary = actors[peer]
+	var inbox: Dictionary = actor.inbox
+	for offset in range(0, packet.size(), 10):
+		var seq := packet.decode_u32(offset)
+		if seq <= actor.ack or seq > actor.ack + 120 or inbox.has(seq):
+			continue
+		var keys := packet.decode_u16(offset + 4)
+		var yaw := packet.decode_s16(offset + 6) * PI / 32767.0
+		var pitch := clampf(packet.decode_s16(offset + 8) * PI / 32767.0, -1.45, 1.45)
+		inbox[seq] = [keys, yaw, pitch]
+
+func advance() -> void:
+	Arena.select_map(map_id)
+	tick += 1
+	while not shots.is_empty() and tick - int(shots[0][1]) > 12:
+		shots.pop_front()
+	if winner >= 0:
+		if tick >= restart_at and not members.is_empty():
+			start_next_round()
+		return
+	for id: int in actors.keys():
+		var actor: Dictionary = actors[id]
+		var command := input_for(id, actor)
+		actor.repair_vehicle = 0
+		if actor.hp <= 0:
+			if id < 0 and tick >= actor.respawn:
+				actors[id] = spawn(id, actor.team, actor)
+			continue
+		actor.kick = Equipment.recover_kick(actor.kick, actor.weapon)
+		actor.pressure = Equipment.recover_pressure(actor.pressure, actor.weapon)
+		if id < 0 and actor.throw_at > 0 and not bot_enemy_alive(actor, actor.throw_target, actor.throw_target_life):
+			actor.throw_at = 0
+			event(8, id, 0, actor.p, Vector3.ZERO)
+		if command.is_empty():
+			var held: int = actor.last_keys if tick - actor.last_command_tick <= 3 else 0
+			if actor.mount == 0:
+				Arena.move(actor, held, actor.yaw)
+			else:
+				actor.drive_keys = held
+		else:
+			step_actor(id, actor, command)
+		if actor.throw_at > 0 and tick >= actor.throw_at:
+			actor.throw_at = 0
+			if (actor.down == 0 and actor.ladder == 0 and actor.hp > 0 and actor.mount >= 0
+					and utility_charges(actor, actor.throw_weapon) > 0 and grenades.size() < Arena.MAX_ACTORS):
+				var look := Vector2(actor.yaw, actor.pitch) if id > 0 else Vector2(actor.throw_aim)
+				throw_grenade(id, actor, look)
+	update_vehicles()
+	update_projectiles()
+	update_grenades()
+	update_packs()
+	update_zones()
+
+	if tick % 6 == 0:
+		update_flags()
+	if tick % 60 == 0:
+		for owner: int in owners:
+			if owner >= 0:
+				score[owner] += 1
+		for team in range(2):
+			if score[team] >= (780 if map_id == 1 else WIN_SCORE):
+				end_round(team)
+				break
+	if winner < 0 and tick - round_started >= ROUND_TICKS:
+		end_round(2 if score[0] == score[1] else (0 if score[0] > score[1] else 1))
+
+func end_round(result: int) -> void:
+	winner = result
+	restart_at = tick + INTERMISSION_TICKS
+
+func start_next_round() -> void:
+	winner = -1
+	round_number += 1
+	round_started = tick
+	owners.fill(-1)
+	progress.fill(0.0)
+	score.fill(0)
+	shots.clear()
+	projectiles.clear()
+	grenades.clear()
+	zones.clear()
+	packs.clear()
+	eliminations.clear()
+	feedback.clear()
+	gun_seats.clear()
+	first_blood = false
+	for quad_id: int in vehicles:
+		var quad: Dictionary = vehicles[quad_id]
+		vehicles[quad_id] = Vehicle.make(quad_id, quad.spawn, quad.start_yaw)
+	for id: int in actors:
+		var actor: Dictionary = actors[id]
+		actor.hp = 0
+		actor.kills = 0
+		actor.deaths = 0
+		actor.assists = 0
+		actor.inbox.clear()
+	for id: int in actors:
+		var old: Dictionary = actors[id]
+		var actor := spawn(id, old.team, old)
+		if id > 0:
+			actor.hp = 0
+			actor.waiting = true
+			actor.respawn = tick
+		actors[id] = actor
+
+func input_for(id: int, actor: Dictionary) -> Array:
+	if id < 0:
+		if actor.hp <= 0:
+			return []
+		var escape := bot_escape_fire(id, actor)
+		if not escape.is_empty():
+			return escape
+		if tick < actor.flash_recover_until:
+			return bot_avoid_fire(actor, bot_flash_reaction(actor))
+		if tick < actor.bot_ready_at:
+			return [0, actor.yaw, actor.pitch]
+		var detour := follow_fire_detour(actor)
+		if not detour.is_empty():
+			return detour
+		var command := bot_input(id, actor)
+		return bot_avoid_fire(actor, command)
+	var inbox: Dictionary = actor.inbox
+	if inbox.is_empty():
+		return []
+	var seq: int = actor.ack + 1
+	if not inbox.has(seq):
+		actor.gap += 1
+		if actor.gap < 2:
+			return []
+		seq = inbox.keys().min()
+	actor.gap = 0
+	actor.ack = seq
+	var command: Array = inbox[seq]
+	inbox.erase(seq)
+	return command
+
+func interact(id: int, look: Vector2) -> void:
+	Arena.select_map(map_id)
+	var actor: Dictionary = actors.get(id, {})
+	if (map_id != 1 or actor.is_empty() or actor.hp <= 0 or actor.down > 0 or actor.recover > 0
+			or tick - actor.last_interact < 15):
+		return
+	actor.last_interact = tick
+	if actor.mount != 0:
+		dismount(id, actor, true)
+		return
+	var eye := Arena.sight_position(actor, look.x)
+	var forward := Arena.direction(look.x, look.y)
+	var nearest := 4.1
+	var picked := 0
+	var passenger := false
+	for quad: Dictionary in vehicles.values():
+		if quad.hp <= 0:
+			continue
+		for seat_index in range(2):
+			var rider: int = quad.driver if seat_index == 0 else quad.passenger
+			if rider != 0:
+				continue
+			var at := Vehicle.seat(quad, seat_index == 1) + Vector3.UP * 0.63
+			var aim := at - eye
+			var distance := aim.length()
+			var alignment := aim.normalized().dot(forward)
+			var score := distance * 0.35 + aim.cross(forward).length() * 2.9
+			if (distance < 3.65 and alignment > 0.49 and score < nearest
+					and Arena.world_hit(eye, at).is_equal_approx(at)):
+				nearest = score
+				picked = quad.id
+				passenger = seat_index == 1
+	for index in range(Forest.mounts.size()):
+		if gun_seats.has(index + 1):
+			continue
+		var at: Vector3 = Forest.mounts[index] + Vector3.UP * 1.15
+		var aim := at - eye
+		var score := aim.length() * 0.35 + aim.cross(forward).length() * 2.9
+		if (aim.length() < 3.65 and score < nearest and aim.normalized().dot(forward) > 0.55
+				and Arena.world_hit(eye, at).is_equal_approx(at)):
+			nearest = score
+			picked = -index - 1
+	if picked != 0:
+		mount_actor(id, actor, picked, 1 if passenger else 0)
+
+func mount_actor(id: int, actor: Dictionary, mount_id: int, seat_index: int) -> void:
+	actor.mount = mount_id
+	actor.seat = seat_index
+	actor.drive_keys = 0
+	actor.stance = 0
+	actor.sprint = false
+	actor.reload = 0
+	actor.lean = 0.0
+	actor.air_tuck = false
+	actor.ladder = 0
+	actor.planar = Vector2.ZERO
+	actor.drift = Vector2.ZERO
+	actor.v = 0.0
+	if mount_id > 0:
+		var quad: Dictionary = vehicles[mount_id]
+		quad["passenger" if seat_index == 1 else "driver"] = id
+		actor.p = Vehicle.seat(quad, seat_index == 1)
+	else:
+		gun_seats[-mount_id] = id
+		actor.p = Forest.mounts[-mount_id - 1]
+		actor.weapon = Equipment.MG
+
+func dismount(id: int, actor: Dictionary, find_exit: bool) -> void:
+	var mount_id: int = actor.mount
+	if mount_id == 0:
+		return
+	if mount_id > 0:
+		var quad: Dictionary = vehicles[mount_id]
+		quad["driver" if quad.driver == id else "passenger"] = 0
+	else:
+		gun_seats.erase(-mount_id)
+		actor.weapon = Equipment.first_weapon(actor.loadout, slot_mask)
+	actor.mount = 0
+	actor.seat = 0
+	actor.drive_keys = 0
+	actor.planar = Vector2.ZERO
+	if find_exit:
+		for offset in [Vector3(1.38, 0, 0.5), Vector3(-1.38, 0, 0.5), Vector3(0, 0, 1.8), Vector3(0, 0, -1.65)]:
+			var at: Vector3 = actor.p + offset.rotated(Vector3.UP, actor.yaw)
+			at.y = Arena.floor_height(at, at.y + 0.30)
+			if not Arena.body_blocked(at, Arena.body_height(0)):
+				actor.p = at
+				break
+
+func update_vehicles() -> void:
+	for id: int in vehicles:
+		var quad: Dictionary = vehicles[id]
+		if quad.hp <= 0:
+			if tick >= quad.wreck_until:
+				vehicles[id] = Vehicle.make(id, quad.spawn, quad.start_yaw)
+			continue
+		var driver: Dictionary = actors.get(quad.driver, {})
+		var control: int = driver.get("drive_keys", Arena.JUMP if absf(quad.speed) < 1.0 else 0)
+		var collision := Vehicle.step(quad, control)
+		if collision > 6.5:
+			damage_vehicle(quad, roundi((collision - 6.0) * 2.8), quad.driver)
+		if quad.hp <= 0:
+			continue
+		for rider: int in [quad.driver, quad.passenger]:
+			if rider != 0 and actors.has(rider):
+				actors[rider].p = Vehicle.seat(quad, quad.passenger == rider)
+				actors[rider].planar = quad.velocity
+
+func damage_vehicle(quad: Dictionary, amount: int, source: int) -> void:
+	if quad.hp <= 0:
+		return
+	quad.hp = maxi(0, quad.hp - amount)
+	if quad.hp > 0:
+		return
+	quad.speed = 0.0
+	quad.wreck_until = tick + 60 * 19
+	var p: Vector3 = quad.p
+	event(3, source, 0, p, Vector3.ZERO)
+	for id: int in [quad.driver, quad.passenger]:
+		if id != 0 and actors.has(id):
+			var actor: Dictionary = actors[id]
+			dismount(id, actor, true)
+			var escape: Vector3 = (Vector3(actor.p) - p).slide(Vector3.UP).normalized()
+			damage(id, source, 78, escape * 4.0 + Vector3.UP * 1.9, 64, Equipment.LAUNCHER)
+
+func vehicle_hit(from: Vector3, limit: Vector3, owner: int) -> Array:
+	var nearest := from.distance_to(limit)
+	var result: Array = [0, limit]
+	for quad: Dictionary in vehicles.values():
+		if quad.hp <= 0 or owner == quad.driver or owner == quad.passenger:
+			continue
+		var basis := Vehicle.orientation(quad)
+		var inverse := basis.transposed()
+		var p: Vector3 = quad.p
+		var hit: Variant = Vehicle.BODY.intersects_segment(inverse * (from - p), inverse * (limit - p))
+		if hit != null:
+			var point: Vector3 = p + basis * Vector3(hit)
+			if point.distance_to(from) < nearest:
+				nearest = point.distance_to(from)
+				result = [quad.id, point]
+	return result
+
+func repair_with_drill(id: int, actor: Dictionary) -> void:
+	if actor.mount != 0:
+		return
+	var eye := Arena.sight_position(actor, actor.yaw)
+	var endpoint := eye + Arena.direction(actor.yaw, actor.pitch) * Equipment.REPAIR_RANGE
+	var contact := vehicle_hit(eye, Arena.world_hit(eye, endpoint), id)
+	var target: int = contact[0]
+	if target == 0:
+		return
+	var quad: Dictionary = vehicles[target]
+	actor.repair_vehicle = target
+	if quad.hp >= Vehicle.MAX_HEALTH or tick < quad.get("repair_after", 0):
+		return
+	quad.hp = mini(Vehicle.MAX_HEALTH, quad.hp + 4)
+	quad.repair_after = tick + 12
+	event(10, id, target, contact[1], Vector3.ZERO)
+
+func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
+	var keys: int = cmd[0]
+	actor.last_keys = keys
+	actor.last_command_tick = tick
+	actor.yaw = cmd[1]
+	actor.pitch = cmd[2]
+	var knocked: bool = actor.down > 0 or actor.recover > 0
+	if actor.mount == 0:
+		Arena.move(actor, keys, actor.yaw)
+		if actor.ladder != 0:
+			actor.fire_held = bool(keys & Arena.FIRE)
+			return
+	else:
+		actor.drive_keys = keys
+		if actor.mount > 0 and actor.seat == 0:
+			return
+	if knocked or (id < 0 and tick < actor.flash_recover_until):
+		actor.fire_held = bool(keys & Arena.FIRE)
+		actor.shell_wait_fire = false
+		return
+	var category := int(bool(keys & Arena.SIDEARM)) + 2 * int(bool(keys & Arena.LAUNCHER))
+	if keys & Arena.LAUNCHER:
+		category = 5 - category
+	var slot: int = actor.weapon
+	if actor.mount < 0:
+		slot = Equipment.MG
+	elif slot_mask & (1 << category):
+		slot = Equipment.selection(actor.loadout, category)
+	if slot != actor.weapon:
+		actor.weapon = slot
+		actor.equip_until = tick + Equipment.equip_ticks(slot)
+		actor.cooldown = maxi(int(actor.cooldown), int(actor.equip_until)) if actor.throw_at > 0 else actor.equip_until
+		actor.reload = 0
+		actor.shell_wait_fire = false
+		actor.cycle_until = 0
+		actor.throw_buttons = 0
+	var throw_pressed := bool(keys & Arena.GRENADE)
+	var throwable := slot in Equipment.THROWN
+	var buttons := keys & (Arena.FIRE | Arena.AIM)
+	var equipped_throw: bool = (throwable and tick >= actor.equip_until and tick >= actor.cooldown
+		and (buttons & ~int(actor.throw_buttons)) != 0)
+	if throwable and tick >= actor.equip_until:
+		actor.throw_buttons = buttons
+	var throw_weapon: int = slot if throwable else (actor.loadout[2] if slot_mask & 4 else -1)
+	var can_throw: bool = id > 0 or tick >= actor.bot_grenade_after or throw_weapon not in Equipment.HAND_GRENADES
+	if actor.mount >= 0 and actor.throw_at == 0 and ((throw_pressed and not actor.grenade_held) or equipped_throw) \
+			and can_throw and utility_charges(actor, throw_weapon) > 0 and grenades.size() < Arena.MAX_ACTORS:
+		actor.throw_at = tick + Grenade.RELEASE_TICKS
+		actor.throw_aim = Vector2(actor.yaw, actor.pitch)
+		actor.throw_short = bool(keys & Arena.AIM) and not (keys & Arena.FIRE) and (throwable or id < 0)
+		actor.throw_weapon = throw_weapon
+		if id < 0:
+			actor.throw_target = actor.bot_seen_id
+			actor.throw_target_life = actor.bot_seen_life
+		actor.cooldown = maxi(int(actor.cooldown), tick + ceili(Grenade.GESTURE_SECONDS / Arena.TICK))
+		event(6, id, throw_weapon, actor.p, Vector3(float(actor.throw_short), 0, 0))
+	actor.grenade_held = throw_pressed
+	if throwable:
+		actor.fire_held = bool(keys & Arena.FIRE)
+		return
+	if tick < actor.equip_until or actor.throw_at > 0:
+		return
+	if slot == Equipment.DRILL:
+		if keys & Arena.FIRE:
+			repair_with_drill(id, actor)
+		return
+	var capacity: int = Equipment.CAPACITY[slot]
+	var shell_reload := slot in Equipment.SHOTGUNS
+	var firing := bool(keys & Arena.FIRE)
+	if shell_reload:
+		step_shotgun(id, actor, keys, firing)
+		return
+	if actor.reload > 0 and tick >= actor.reload:
+		var transferred := mini(capacity - actor.magazines[slot], actor.reserve[slot])
+		actor.magazines[slot] += transferred
+		actor.reserve[slot] -= transferred
+		actor.reload = 0
+	if (actor.reload == 0 and actor.magazines[slot] < capacity and actor.reserve[slot] > 0
+			and (slot not in Equipment.MANUAL_ACTIONS or tick >= actor.cycle_until)):
+		if keys & Arena.RELOAD or actor.magazines[slot] == 0:
+			actor.reload = tick + Equipment.RELOAD[slot]
+
+	if actor.raise_ticks > 0:
+		return
+	var fire: bool = firing and (slot in Equipment.AUTOMATIC or not actor.fire_held)
+	actor.fire_held = bool(keys & Arena.FIRE)
+	if fire and not actor.reload and tick >= actor.cooldown and actor.magazines[slot] > 0:
+		actor.magazines[slot] -= 1
+		actor.cooldown = tick + Equipment.COOLDOWN[slot]
+		shoot(id, actor, bool(keys & Arena.AIM))
+
+func step_shotgun(id: int, actor: Dictionary, keys: int, firing: bool) -> void:
+	var weapon: int = actor.weapon
+	var loaded: int = actor.magazines[weapon]
+	var pressed: bool = firing and not actor.fire_held
+	actor.fire_held = firing
+	if not firing:
+		actor.shell_wait_fire = false
+	elif pressed and (actor.reload > 0 or loaded == 0):
+		actor.shell_wait_fire = loaded > 0 or actor.reserve[weapon] > 0
+	var reloading: bool = actor.reload > 0
+	var inserted: bool = reloading and tick >= actor.reload
+	if inserted:
+		loaded += 1
+		actor.magazines[weapon] = loaded
+		actor.reserve[weapon] -= 1
+		actor.reload = 0
+		event(7, id, weapon, Arena.sight_position(actor, actor.yaw), Vector3.ZERO)
+	var request: bool = firing and (pressed or actor.shell_wait_fire or weapon in Equipment.AUTOMATIC)
+	if request and loaded > 0 and actor.raise_ticks == 0 and tick >= actor.cooldown:
+		actor.reload = 0
+		actor.shell_wait_fire = false
+		actor.magazines[weapon] -= 1
+		actor.cooldown = tick + Equipment.COOLDOWN[weapon]
+		shoot(id, actor, bool(keys & Arena.AIM))
+		return
+	if (actor.reload == 0 and loaded < Equipment.CAPACITY[weapon] and actor.reserve[weapon] > 0
+			and (weapon not in Equipment.MANUAL_ACTIONS or tick >= actor.cycle_until)):
+		if (loaded == 0 and actor.shell_wait_fire) or (not firing and (loaded == 0 or inserted or keys & Arena.RELOAD)):
+			actor.reload = tick + Equipment.RELOAD[weapon]
+
+func shoot(id: int, actor: Dictionary, aimed: bool) -> void:
+	var eye_position := Arena.sight_position(actor, actor.yaw)
+	var weapon: int = actor.weapon
+	actor.cycle_until = tick + Equipment.COOLDOWN[weapon]
+	var shells := weapon in Equipment.SHOTGUNS
+	var kick: Vector2 = actor.kick
+	var spread := Equipment.spread(weapon, aimed, actor.stance, actor.planar.length(),
+		actor.mount == 0 and not Arena.grounded_at(actor.p, actor.v), kick)
+	var seed_value := hash(Vector3i(id, actor.ack, actor.shots_fired))
+	var yaw: float = actor.yaw + kick.x
+	var pitch: float = actor.pitch + kick.y
+	var center := Equipment.spread_offset(spread, seed_value)
+	var ray := Arena.direction(yaw + center.x, pitch + center.y)
+	actor.shots_fired += 1
+	actor.kick = Equipment.add_kick(kick, weapon, actor.shots_fired, aimed, actor.stance, actor.pressure)
+	actor.pressure = Equipment.shot_pressure(actor.pressure)
+	var speed: float = Equipment.SPEED[weapon]
+	var projectile_id := event(Equipment.SHOT_EVENT + weapon, id, actor.ack, eye_position, ray * speed)
+	var lifetime := 72
+	match weapon:
+		Equipment.LAUNCHER: lifetime = 116
+		Equipment.NOVA: lifetime = 26
+		Equipment.XM1014: lifetime = 22
+	for index in range(Equipment.PELLET_COUNT if shells else 1):
+		var velocity := Equipment.pellet_velocity(weapon, ray * speed, id, actor.ack, index, projectile_id)
+		projectiles.append({id = projectile_id, owner = id, weapon = weapon, age = 0.0,
+			p = eye_position, velocity = velocity, visible = index == 0 and not shells, distance = 0.0,
+			expires = tick + lifetime})
+
+func update_projectiles() -> void:
+	var shell_hits: Dictionary = {}
+	for index in range(projectiles.size() - 1, -1, -1):
+		var projectile: Dictionary = projectiles[index]
+		if tick >= projectile.expires:
+			projectiles.remove_at(index)
+			continue
+		var start: Vector3 = projectile.p
+		var age: float = projectile.get("age", 0.0)
+		var velocity := Equipment.projectile_velocity(projectile.weapon, projectile.velocity, age, Arena.TICK)
+		projectile.age = age + Arena.TICK
+		var destination := start + velocity * Arena.TICK
+		var limit := Arena.world_hit(start, destination)
+		var vehicle := vehicle_hit(start, limit, projectile.owner)
+		limit = vehicle[1]
+		var contact := actor_hit(projectile.owner, start, limit)
+		var target := int(contact[0])
+		var impact: Vector3 = contact[1]
+		var vehicle_id: int = vehicle[0] if target == 0 else 0
+		if target == 0 and vehicle_id == 0 and limit.is_equal_approx(destination):
+			projectile.p = destination
+			projectile.velocity = velocity
+			projectile.distance = projectile.get("distance", 0.0) + start.distance_to(destination)
+			continue
+		projectiles.remove_at(index)
+		if projectile.weapon == Equipment.LAUNCHER:
+			if vehicle_id != 0:
+				damage_vehicle(vehicles[vehicle_id], Vehicle.MAX_HEALTH, projectile.owner)
+			projectile.p = impact - velocity.normalized() * 0.11
+			explode(projectile)
+		elif vehicle_id != 0:
+			damage_vehicle(vehicles[vehicle_id], maxi(7, roundi(Equipment.DAMAGE[projectile.weapon] * 0.31)), projectile.owner)
+		elif target != 0:
+			var weapon: int = projectile.weapon
+			if weapon in Equipment.SHOTGUNS:
+				var key := Vector2i(projectile.id, target)
+				var hit: Array = shell_hits.get(key, [projectile.owner, weapon, 0, false, impact, velocity])
+				var falloff := Equipment.pellet_falloff(weapon, float(projectile.get("distance", 0.0)))
+				hit[2] += roundi(Equipment.DAMAGE[weapon] * falloff * (2 if contact[2] else 1))
+				hit[3] = hit[3] or contact[2]
+				shell_hits[key] = hit
+				continue
+			var scale := 1.6 if weapon in Equipment.SNIPERS else 2.0
+			var dropoff := Equipment.damage_falloff(weapon, float(projectile.get("distance", 0.0)))
+			var amount := roundi(Equipment.DAMAGE[weapon] * (scale if contact[2] else 1.0) * dropoff)
+			projectile_damage(target, projectile.owner, weapon, amount, bool(contact[2]), velocity)
+		if projectile.get("visible", true):
+			event(4, projectile.id, target, impact, velocity.normalized())
+	for key: Vector2i in shell_hits:
+		var hit: Array = shell_hits[key]
+		projectile_damage(key.y, hit[0], hit[1], hit[2], hit[3], hit[5])
+		event(4, key.x, key.y, hit[4], hit[5].normalized())
+
+func projectile_damage(target: int, owner: int, weapon: int, amount: int, headshot: bool, velocity: Vector3) -> void:
+	var primary := Equipment.slot_for(weapon) == 0
+	var heading := Vector3(velocity.x, 0.0, velocity.z).normalized()
+	var push := heading * (5.0 if primary else 3.25) + Vector3.UP * (0.95 if primary else 0.65)
+	damage(target, owner, amount, push, (46 if primary else 36) if amount >= 22 else 0, weapon, headshot)
+
+func actor_hit(owner: int, from: Vector3, limit: Vector3) -> Array:
+	var distance := from.distance_to(limit)
+	var result := limit
+	var target_id := 0
+	var headshot := false
+	for other: int in actors:
+		var target: Dictionary = actors[other]
+		if other == owner or target.hp <= 0:
+			continue
+		var height := Arena.actor_eye(target) + 0.12
+		var down_pose: bool = target.down > 0 or (target.recover > 0 and target.stance == 2)
+		var depth := 0.85 if target.stance == 2 else 0.31
+		var origin: Vector3 = Arena.turret_operator(target.p, target.yaw) if target.mount < 0 else target.p
+		var facing: float = target.fall_yaw if down_pose else target.yaw
+		var local_from := (from - origin).rotated(Vector3.UP, -facing)
+		var local_to := (limit - origin).rotated(Vector3.UP, -facing)
+		var torso_shift: float = target.lean * 0.36
+		var volumes := [
+			AABB(Vector3(-0.28, 0, -depth), Vector3(0.56, height * 0.55, depth * 2)),
+			AABB(Vector3(-0.29 + torso_shift, height * 0.51, -depth),
+				Vector3(0.58, height * (0.32 if target.stance < 2 else 0.49), depth * 2)),
+			AABB(Vector3(-0.14 + torso_shift, height * 0.82, -0.14),
+				Vector3(0.28, height * 0.18 + 0.015, 0.28)),
+		]
+		if down_pose or target.stance == 2:
+			volumes = [
+				AABB(Vector3(-0.32, -0.04, 0.19), Vector3(0.64, 0.45, 0.68)),
+				AABB(Vector3(-0.42, -0.04, -0.57), Vector3(0.84, 0.58, 0.76)),
+				AABB(Vector3(-0.16, 0.06, -0.91), Vector3(0.32, 0.31, 0.34)),
+			]
+		for index in range(volumes.size()):
+			var body: AABB = volumes[index]
+			var contact: Variant = body.intersects_segment(local_from, local_to)
+			if contact != null and local_from.distance_to(contact) < distance:
+				distance = local_from.distance_to(contact)
+				result = origin + Vector3(contact).rotated(Vector3.UP, facing)
+				target_id = other
+				headshot = index == 2
+	return [target_id, result, headshot]
+
+func event(kind: int, subject: int, detail: int, from: Vector3, value: Vector3) -> int:
+	shot_id += 1
+	shots.append([shot_id, tick, subject, from, value, kind, detail])
+	while shots.size() > 16:
+		shots.pop_front()
+	return shot_id
+
+func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: int,
+		weapon: int = -1, headshot: bool = false) -> void:
+	var actor: Dictionary = actors[id]
+	var old_hp: int = actor.hp
+	if old_hp <= 0:
+		return
+	var wounded_at: Vector3 = actor.p + Vector3.UP * Arena.eye(actor.stance) * 0.62
+	actor.hp = maxi(0, old_hp - amount)
+	var attacker: Dictionary = actors.get(source, {})
+	var enemy: bool = not attacker.is_empty() and attacker.team != actor.team
+	if enemy:
+		var recent: Array = actor.contributors.get(source, [0, -1000])
+		var accumulated := int(recent[0]) if tick - int(recent[1]) <= 600 else 0
+		actor.contributors[source] = [accumulated + old_hp - int(actor.hp), tick]
+		if id < 0 and actor.target == 0 and tick >= actor.impact_until and impulse.slide(Vector3.UP).length_squared() > 0.01:
+			actor.impact_heading = atan2(impulse.x, impulse.z) + randf_range(-0.31, 0.31)
+			actor.impact_after = tick + randi_range(11, 20)
+			actor.impact_until = tick + 102
+	var killed: bool = actor.hp == 0
+	var new_knock: bool = actor.recover == 0 and knock_ticks > 0 and (actor.down == 0 or knock_ticks >= 48)
+	if actor.mount != 0:
+		if killed or (new_knock and weapon in [Equipment.LAUNCHER, Equipment.FRAG]):
+			dismount(id, actor, true)
+		else:
+			new_knock = false
+	if killed or new_knock:
+		actor.ladder = 0
+		if new_knock and not killed and actor.down == 0:
+			actor.p = Arena.knock_origin(actor.p, actor.stance)
+		actor.recover = 0
+		actor.down = maxi(knock_ticks, 40)
+		actor.stance = 2
+		actor.sprint = false
+		actor.reload = 0
+		actor.fall_yaw = actor.yaw
+		if Vector2(impulse.x, impulse.z).length_squared() > 0.1:
+			actor.fall_yaw = atan2(-impulse.x, -impulse.z)
+		var push := Vector2(impulse.x, impulse.z)
+		if killed:
+			actor.planar = Vector2.ZERO
+			if weapon == 2 or weapon == 3:
+				actor.drift = push.limit_length(5.0)
+				actor.v = minf(impulse.y, 2.4)
+			else:
+				var carry: Vector2 = actor.drift
+				actor.drift = (carry * 0.40 + push.normalized() * (1.45 if weapon == 0 else 0.95)).limit_length(2.10)
+				actor.v = minf(0.0, actor.v)
+		else:
+			actor.drift = push
+			actor.v = maxf(0.0, impulse.y)
+	elif actor.down > 0:
+		var nudged: Vector2 = actor.drift + Vector2(impulse.x, impulse.z) * 0.27
+		actor.drift = nudged.limit_length(12.0)
+	if actor.down > 0:
+		actor.quiet_ticks = 0
+	if members.has(id):
+		var heading := atan2(impulse.x, impulse.z)
+		feedback.append([id, 0, heading, old_hp - actor.hp])
+	if killed:
+		actor.deaths += 1
+		if not attacker.is_empty():
+			attacker.kills += 1 if enemy else -1
+		if enemy:
+			for helper: int in actor.contributors:
+				var credit: Array = actor.contributors[helper]
+				if helper != source and credit[0] >= 20 and tick - credit[1] <= 600 and actors.has(helper):
+					actors[helper].assists += 1
+		actor.respawn = tick + respawn_ticks
+		event(5, id, 0, wounded_at, impulse.normalized())
+		var killer: Dictionary = actors.get(source, {})
+		var killer_focus := Arena.sight_position(killer, killer.yaw) if not killer.is_empty() else wounded_at
+		eliminations.append([source, id, killer.get("callsign", ""), actor.callsign, weapon,
+			headshot, killer_focus])
+	if not enemy:
+		return
+	if members.has(source):
+		feedback.append([source, 2 if killed else 1])
+	if not killed:
+		return
+	if not first_blood:
+		first_blood = true
+		for member: int in members:
+			feedback.append([member, 3])
+	if attacker.hp <= 0:
+		return
+	attacker.chain = attacker.chain + 1 if tick - attacker.last_kill <= 270 else 1
+	attacker.last_kill = tick
+	if members.has(source):
+		match int(attacker.chain):
+			2: feedback.append([source, 4])
+			3: feedback.append([source, 5])
+			5: feedback.append([source, 6])
+
+func throw_grenade(id: int, actor: Dictionary, look: Vector2) -> void:
+	grenade_id += 1
+	var weapon: int = actor.throw_weapon
+	if weapon in Equipment.HAND_GRENADES:
+		actor.grenades_left -= 1
+		if id < 0:
+			actor.bot_grenade_after = tick + BOT_GRENADE_INTERVAL
+	else:
+		actor.supplies_left[weapon - Equipment.AMMO_PACK] -= 1
+	var eye := Arena.sight_position(actor, look.x)
+	var is_pack := weapon in Equipment.PACKS
+	var fuse := 47 if is_pack else Grenade.fuse_ticks(weapon)
+	var velocity := Grenade.velocity(look.x, look.y, actor.planar, weapon, actor.throw_short)
+	if is_pack:
+		velocity = Arena.direction(look.x, look.y) * 5.7 + Vector3.UP * 1.0
+	grenades.append({id = grenade_id, owner = id, team = actor.team, expires = tick + fuse,
+		weapon = weapon, p = Grenade.launch(eye, look.x, look.y),
+		velocity = velocity})
+	if id < 0 and weapon == Equipment.SMOKE:
+		actor.smoke_move_after = tick + fuse + 15
+		actor.smoke_move_until = actor.smoke_move_after + 175
+
+func update_grenades() -> void:
+	for index in range(grenades.size() - 1, -1, -1):
+		var grenade: Dictionary = grenades[index]
+		if tick >= grenade.expires:
+			detonate(grenade)
+			grenades.remove_at(index)
+			continue
+		if Grenade.step(grenade, Arena.TICK, grenade.weapon == Equipment.MOLOTOV or grenade.weapon in Equipment.PACKS):
+			detonate(grenade)
+			grenades.remove_at(index)
+
+func detonate(grenade: Dictionary) -> void:
+	var weapon: int = grenade.weapon
+	if weapon == Equipment.FRAG:
+		explode(grenade)
+		return
+	if weapon == Equipment.FLASH:
+		detonate_flash(grenade.p + Vector3.UP * 0.27)
+		return
+	var point: Vector3 = grenade.p
+	if weapon in Equipment.PACKS:
+		place_pack(grenade, point)
+		return
+	point.y = Arena.floor_height(point, point.y + 0.045, 0.0) + 0.06
+	var smoke := weapon == Equipment.SMOKE
+	zones.append({id = grenade.id, weapon = weapon, p = point, owner = grenade.owner, team = grenade.team,
+		expires = tick + (Grenade.SMOKE_TICKS if smoke else Grenade.FIRE_TICKS)})
+	if zones.size() > Arena.MAX_ACTORS:
+		zones.pop_front()
+
+func utility_charges(actor: Dictionary, weapon: int) -> int:
+	if weapon in Equipment.HAND_GRENADES:
+		return actor.grenades_left
+	if weapon in Equipment.PACKS:
+		return actor.supplies_left[weapon - Equipment.AMMO_PACK]
+	return 0
+
+func place_pack(thrown: Dictionary, at: Vector3) -> void:
+	at.y = Arena.floor_height(at, at.y + 0.15, 0.0) + 0.07
+	if Arena.body_blocked(at, 0.30, 0.19):
+		var travel: Vector3 = thrown.velocity
+		var against := travel.slide(Vector3.UP).normalized() * 0.35
+		at -= against
+		at.y = Arena.floor_height(at, at.y + 0.22, 0.0) + 0.07
+		if Arena.body_blocked(at, 0.30, 0.19):
+			return
+	var stock := MED_BUDGET if thrown.weapon == Equipment.MED_PACK else AMMO_BUDGET
+	packs.append({id = thrown.id, weapon = thrown.weapon, team = thrown.team, p = at,
+		stock = stock, expires = tick + PACK_LIFETIME, next = tick + PACK_INTERVAL, cursor = 0})
+	if packs.size() > 16:
+		packs.pop_front()
+
+func update_packs() -> void:
+	if packs.is_empty():
+		return
+	var recipients := actors.keys()
+	for index in range(packs.size() - 1, -1, -1):
+		var pack: Dictionary = packs[index]
+		if pack.stock <= 0 or tick >= pack.expires:
+			packs.remove_at(index)
+			continue
+		if tick < pack.next or recipients.is_empty():
+			continue
+		pack.next = tick + PACK_INTERVAL
+		for offset in range(recipients.size()):
+			var actor: Dictionary = actors[recipients[(int(pack.cursor) + offset) % recipients.size()]]
+			if actor.hp <= 0 or actor.team != pack.team or pack.stock <= 0:
+				continue
+			var feet: Vector3 = actor.p + Vector3.UP * 0.23
+			if feet.distance_squared_to(pack.p) > 10.24 or not Arena.world_hit(pack.p, feet).is_equal_approx(feet):
+				continue
+			if pack.weapon == Equipment.MED_PACK:
+				if tick >= actor.pack_heal_at and actor.hp < 100:
+					var healed := mini(4, mini(100 - actor.hp, pack.stock))
+					actor.hp += healed
+					pack.stock -= healed
+					actor.pack_heal_at = tick + PACK_INTERVAL
+			else:
+				resupply(actor, pack)
+		pack.cursor = (int(pack.cursor) + 1) % recipients.size()
+
+func resupply(actor: Dictionary, pack: Dictionary) -> void:
+	if tick < actor.pack_ammo_at:
+		return
+	var weapon: int = actor.weapon
+	var cost := 26 if weapon == Equipment.LAUNCHER else (3 if weapon in Equipment.SNIPERS else 1)
+	var batch := 1 if weapon == Equipment.LAUNCHER else clampi(ceili(float(Equipment.CAPACITY[weapon]) * 0.17), 1, 7)
+	var missing: int = Equipment.RESERVE[weapon] - int(actor.reserve[weapon])
+	var added := mini(batch, mini(missing, int(pack.stock) / cost))
+	if added > 0 and weapon != Equipment.MG:
+		actor.reserve[weapon] += added
+		pack.stock -= added * cost
+		actor.pack_ammo_at = tick + PACK_INTERVAL
+	if ((slot_mask & 4) and actor.loadout[2] in Equipment.HAND_GRENADES and actor.grenades_left < Equipment.MAX_GRENADES
+			and tick >= actor.grenade_resupply_at and pack.stock >= 20):
+		actor.grenades_left += 1
+		pack.stock -= 20
+		actor.grenade_resupply_at = tick + 150
+		actor.pack_ammo_at = tick + PACK_INTERVAL
+
+func detonate_flash(center: Vector3) -> void:
+	event(9, 0, 0, center, Vector3.ZERO)
+	for id: int in actors:
+		var actor: Dictionary = actors[id]
+		if actor.hp <= 0:
+			continue
+		var eye := Arena.sight_position(actor, actor.yaw)
+		var offset := center - eye
+		var distance := offset.length()
+		if distance >= 33.0:
+			continue
+		var facing := Arena.direction(actor.yaw, actor.pitch).dot(offset.normalized())
+		var direct := flash_visible(eye, center)
+		var audible := (1.0 - smoothstep(4.0, 33.0, distance)) * (1.0 if direct else 0.51)
+		var visible := 0.0
+		if direct:
+			var facing_weight := lerpf(0.25, 1.0, smoothstep(-0.40, 0.64, facing))
+			var obscured := 0.26 if smoke_blocks(eye, center) else (0.66 if foliage_blocks(eye, center) else 1.0)
+			visible = (1.0 - smoothstep(5.5, 27.0, distance)) * facing_weight * obscured
+		if members.has(id) and (visible > 0.01 or audible > 0.03):
+			feedback.append([id, 9, visible, roundi(audible * 100.0)])
+		var intensity := maxf(visible, audible * 0.48)
+		if id < 0 and intensity >= 0.16:
+			disorient_bot(id, actor, center, intensity)
+
+func disorient_bot(id: int, actor: Dictionary, center: Vector3, intensity: float) -> void:
+	var blind_until := tick + roundi(160.0 * intensity)
+	if blind_until > actor.flash_until:
+		var position: Vector3 = actor.p
+		var away := (position - center).slide(Vector3.UP).normalized()
+		if away.is_zero_approx():
+			away = -Arena.direction(actor.yaw, 0.0)
+		actor.flash_retreat = escape_destination(position, away, center) if actor.mount == 0 and actor.ladder == 0 else position
+		actor.flash_until = blind_until
+	actor.flash_recover_until = maxi(actor.flash_recover_until, blind_until + roundi(18.0 + intensity * 28.0))
+	actor.target = 0
+	actor.notice_id = 0
+	actor.impact_until = 0
+	actor.bot_seen_id = 0
+	actor.bot_seen_tick = tick - 1000
+	if actor.throw_at > 0:
+		actor.throw_at = 0
+		event(8, id, 0, actor.p, Vector3.ZERO)
+
+func bot_flash_reaction(actor: Dictionary) -> Array:
+	if actor.mount > 0 and actor.seat == 0:
+		return [Arena.JUMP, actor.yaw, actor.pitch]
+	if actor.mount != 0 or actor.ladder != 0 or actor.down > 0 or actor.recover > 0:
+		return [0, actor.yaw, actor.pitch]
+	if tick < actor.flash_until:
+		var offset: Vector3 = (Vector3(actor.flash_retreat) - Vector3(actor.p)).slide(Vector3.UP)
+		if offset.length_squared() > 0.45:
+			var heading := atan2(-offset.x, -offset.z)
+			return [1 | Arena.CROUCH, rotate_toward(actor.yaw, heading, 0.12), 0.0]
+	return [Arena.CROUCH, actor.yaw, move_toward(actor.pitch, 0.0, 0.06)]
+
+func flash_visible(eye: Vector3, center: Vector3) -> bool:
+	for offset in [Vector3.ZERO, Vector3.UP * 0.20, Vector3.UP * 0.42]:
+		var sample: Vector3 = center + offset
+		if Arena.world_hit(eye, sample).is_equal_approx(sample):
+			return true
+	return false
+
+func update_zones() -> void:
+	for index in range(zones.size() - 1, -1, -1):
+		var zone: Dictionary = zones[index]
+		if tick >= zone.expires:
+			zones.remove_at(index)
+			continue
+		if zone.weapon != Equipment.MOLOTOV or tick % 24 != 0:
+			continue
+		for id: int in actors:
+			var actor: Dictionary = actors[id]
+			var feet: Vector3 = actor.p + Vector3.UP * 0.17
+			if actor.hp > 0 and fire_contains(zone.p, feet):
+				damage(id, zone.owner, 12, (feet - Vector3(zone.p)).normalized(), 0, Equipment.MOLOTOV)
+
+func fire_contains(center: Vector3, feet: Vector3) -> bool:
+	return absf(feet.y - center.y) < 0.85 and feet.distance_squared_to(center) < 7.3 \
+		and Arena.world_hit(center, feet).is_equal_approx(feet)
+
+func bot_escape_fire(id: int, actor: Dictionary) -> Array:
+	if actor.down > 0 or actor.recover > 0 or actor.ladder > 0:
+		return []
+	var position: Vector3 = actor.p
+	var danger: Variant = null
+	for zone: Dictionary in zones:
+		if zone.weapon == Equipment.MOLOTOV and fire_contains(zone.p, position + Vector3.UP * 0.17):
+			danger = zone.p
+			break
+	if danger != null and actor.mount != 0:
+		if actor.mount > 0 and Vector2(vehicles[actor.mount].velocity).length() > 2.8:
+			return []
+		dismount(id, actor, true)
+		position = actor.p
+	if actor.mount != 0:
+		return []
+	if danger == null and tick >= actor.fire_escape_until:
+		return []
+	if danger != null:
+		actor.fire_jump_until = 0
+		actor.fire_detour.clear()
+		if actor.throw_at > 0:
+			actor.throw_at = 0
+			event(8, id, 0, position, Vector3.ZERO)
+		if tick >= actor.fire_escape_repath:
+			var away := (position - Vector3(danger)).slide(Vector3.UP).normalized()
+			if away.is_zero_approx():
+				away = -Arena.direction(actor.yaw, 0.0)
+			actor.fire_escape = escape_destination(position, away, danger)
+			actor.fire_escape_repath = tick + 9
+		actor.fire_escape_until = tick + 34
+	var offset: Vector3 = actor.fire_escape - position
+	if offset.slide(Vector3.UP).length_squared() < 0.20:
+		return []
+	var yaw := atan2(-offset.x, -offset.z)
+	var keys := 1 | Arena.RUN
+	var front := position + Arena.direction(yaw, 0.0) * 0.55
+	if Arena.body_blocked(front, Arena.body_height(0)) and not Arena.body_blocked(front + Vector3.UP * 0.58, Arena.body_height(0)):
+		keys |= Arena.JUMP
+	return [keys, yaw, 0.0]
+
+func escape_destination(position: Vector3, away: Vector3, fire_center: Vector3) -> Vector3:
+	var best := -INF
+	var chosen := position + away * 0.85
+	for angle: float in [0.0, -0.62, 0.62, -1.17, 1.17, -1.75, 1.75, PI]:
+		var direction := away.rotated(Vector3.UP, angle)
+		var end := position
+		for step in range(1, 7):
+			var point := position + direction * (0.65 * step)
+			if maxf(absf(point.x), absf(point.z)) > Arena.bounds() - 0.3:
+				break
+			point.y = Arena.floor_height(point, end.y + Arena.STEP_HEIGHT + Arena.FLOOR_EPSILON)
+			if point.y > end.y + Arena.STEP_HEIGHT + 0.02 or Arena.body_blocked(point, Arena.body_height(0)):
+				break
+			end = point
+		var score := end.distance_to(fire_center) * 1.6 + end.distance_to(position) * 0.70
+		if end.distance_squared_to(position) > 0.12 and score > best:
+			best = score
+			chosen = end
+	return chosen
+
+func bot_avoid_fire(actor: Dictionary, command: Array) -> Array:
+	if zones.is_empty() or actor.mount != 0 or actor.ladder != 0 or (command[0] & 15) == 0:
+		return command
+	var keys: int = command[0]
+	var movement := Vector3(float(bool(keys & 8)) - float(bool(keys & 4)), 0,
+		float(bool(keys & 2)) - float(bool(keys & 1))).normalized().rotated(Vector3.UP, command[1])
+	var position: Vector3 = actor.p
+	var next := position + movement * 1.1
+	var flames := active_fire(position, 12.0)
+	if flames.is_empty() or not fire_on_stride(position, next, flames):
+		return command
+	if tick >= actor.fire_retry_at:
+		actor.fire_retry_at = tick + 38
+		var goal := position + movement * 10.0
+		var intended: Vector3 = actor.nav_point
+		if (intended - position).dot(movement) > 5.0:
+			goal = intended
+		var route := Navigation.path(position, goal, flames)
+		if route.size() > 1 and (route[-1] - position).dot(movement) > 2.0:
+			actor.fire_detour = route
+			actor.fire_detour_until = tick + 225
+			var move := follow_fire_detour(actor)
+			if not move.is_empty():
+				return move
+		var heading := atan2(-movement.x, -movement.z)
+		if can_jump_fire(actor, heading, flames):
+			actor.fire_jump_yaw = heading
+			actor.fire_jump_until = tick + 50
+			return [1 | Arena.RUN | Arena.JUMP, heading, 0.0]
+		# Back away from a blocked doorway and try a separate approach.
+		var retreat := escape_destination(position, -movement, flames[0])
+		if retreat.distance_squared_to(position) > 0.9 and not fire_on_stride(position, retreat, flames):
+			actor.fire_detour = PackedVector3Array([retreat])
+			actor.fire_detour_until = tick + 65
+			actor.nav_check = 0
+			return follow_fire_detour(actor)
+	return [keys & ~15, command[1], command[2]]
+
+func active_fire(position: Vector3, range_limit: float) -> Array[Vector3]:
+	var flames: Array[Vector3] = []
+	for zone: Dictionary in zones:
+		if zone.weapon == Equipment.MOLOTOV and position.distance_squared_to(zone.p) < range_limit * range_limit:
+			flames.append(zone.p)
+	return flames
+
+func fire_on_stride(from: Vector3, to: Vector3, flames: Array[Vector3]) -> bool:
+	var a := from + Vector3.UP * 0.17
+	var b := to + Vector3.UP * 0.17
+	for flame in flames:
+		var nearest := Geometry3D.get_closest_point_to_segment(flame, a, b)
+		if fire_contains(flame, nearest):
+			return true
+	return false
+
+func follow_fire_detour(actor: Dictionary) -> Array:
+	if actor.mount != 0 or actor.ladder != 0 or actor.down > 0 or actor.recover > 0:
+		return []
+	if tick < actor.fire_jump_until and not Arena.grounded_at(actor.p, actor.v):
+		return [1 | Arena.RUN, actor.fire_jump_yaw, 0.0]
+	var path: PackedVector3Array = actor.fire_detour
+	if path.is_empty() or tick >= actor.fire_detour_until:
+		return []
+	var from: Vector3 = actor.p
+	if active_fire(from, 13.0).is_empty():
+		actor.fire_detour.clear()
+		return []
+	while not path.is_empty() and from.distance_squared_to(path[0]) < 0.66:
+		path.remove_at(0)
+	actor.fire_detour = path
+	if path.is_empty():
+		actor.nav_check = 0
+		return []
+	var offset := path[0] - from
+	var heading := atan2(-offset.x, -offset.z)
+	var next := from + Arena.direction(heading, 0.0) * minf(1.0, offset.length())
+	if fire_on_stride(from, next, active_fire(from, 8.0)):
+		actor.fire_detour.clear()
+		return []
+	return [1 | Arena.RUN, heading, 0.0]
+
+func can_jump_fire(actor: Dictionary, yaw: float, flames: Array[Vector3]) -> bool:
+	if not Arena.grounded_at(actor.p, actor.v):
+		return false
+	var trial := actor.duplicate()
+	var origin: Vector3 = trial.p
+	var crossed := false
+	for step in range(55):
+		Arena.move(trial, 1 | Arena.RUN | (Arena.JUMP if step == 0 else 0), yaw)
+		for fire: Vector3 in flames:
+			var feet: Vector3 = trial.p + Vector3.UP * 0.17
+			if fire_contains(fire, feet):
+				return false
+			crossed = crossed or (feet - fire).slide(Vector3.UP).length_squared() < 7.3
+		if step > 5 and Arena.grounded_at(trial.p, trial.v):
+			return crossed and origin.distance_squared_to(trial.p) > 7.0
+	return false
+
+func smoke_blocks(from: Vector3, to: Vector3) -> bool:
+	for zone: Dictionary in zones:
+		if zone.weapon == Equipment.SMOKE:
+			var center: Vector3 = zone.p + Vector3.UP * 0.9
+			var age: int = Grenade.SMOKE_TICKS - (zone.expires - tick)
+			var radius := 3.0 * smoothstep(0.0, 27.0, age) * smoothstep(0.0, 30.0, zone.expires - tick)
+			if Geometry3D.get_closest_point_to_segment(center, from, to).distance_squared_to(center) < radius * radius:
+				return true
+	return false
+
+func foliage_blocks(from: Vector3, to: Vector3) -> bool:
+	return map_id == 1 and Forest.foliage_blocks(from, to)
+
+func bot_can_see(from: Vector3, to: Vector3) -> bool:
+	return not smoke_blocks(from, to) and not foliage_blocks(from, to) and Arena.world_hit(from, to).is_equal_approx(to)
+
+func bot_sees_target(actor: Dictionary, from: Vector3, point: Vector3, tracking: bool) -> bool:
+	var offset := point - from
+	var forward := Arena.direction(actor.yaw, actor.pitch)
+	return forward.dot(offset.normalized()) >= (0.32 if tracking else 0.54) and bot_can_see(from, point)
+
+func bot_target_point(opponent: Dictionary) -> Vector3:
+	return Vector3(opponent.p) + Vector3.UP * Arena.actor_eye(opponent) * 0.72
+
+func refresh_bot_target(id: int, actor: Dictionary, from: Vector3, sniper: bool) -> Dictionary:
+	var scan := tick % 6 == posmod(id, 6)
+	var sight_range := (79.0 if sniper else 56.0) if map_id == 1 else (43.0 if sniper else 31.0)
+	var enemy: Dictionary = actors.get(actor.target, {})
+	if not enemy.is_empty() and bot_enemy_alive(actor, actor.target, actor.bot_seen_life):
+		var point := bot_target_point(enemy)
+		if from.distance_to(point) <= sight_range + 8.0 and bot_sees_target(actor, from, point, true):
+			remember_bot_target(actor, enemy, point, scan)
+			return enemy
+	actor.target = 0
+	if not scan:
+		return {}
+	var best := sight_range
+	var candidate := 0
+	for other: int in actors:
+		var opponent: Dictionary = actors[other]
+		if opponent.team == actor.team or opponent.hp <= 0:
+			continue
+		var point := bot_target_point(opponent)
+		var distance := from.distance_to(point)
+		if distance < best and bot_sees_target(actor, from, point, false):
+			best = distance
+			candidate = other
+	if candidate == 0:
+		actor.notice_id = 0
+		return {}
+	enemy = actors[candidate]
+	var required := (10 + posmod(id, 7)) if best < 12.0 else (16 + posmod(id, 10))
+	if actor.notice_id != candidate or actor.notice_life != enemy.life or tick - actor.notice_sample > 6:
+		actor.notice_id = candidate
+		actor.notice_life = enemy.life
+		actor.notice_since = tick
+	actor.notice_sample = tick
+	if tick - actor.notice_since < required:
+		return {}
+	actor.target = candidate
+	actor.notice_id = 0
+	actor.aim_after = tick + 8 + posmod(id, 10)
+	remember_bot_target(actor, enemy, bot_target_point(enemy), true)
+	return enemy
+
+func remember_bot_target(actor: Dictionary, enemy: Dictionary, point: Vector3, sample: bool) -> void:
+	actor.bot_seen = enemy.p
+	actor.bot_seen_tick = tick
+	actor.bot_seen_id = actor.target
+	actor.bot_seen_life = enemy.life
+	if sample:
+		actor.bot_aim_point = point
+		actor.bot_aim_velocity = enemy.planar
+
+func bot_enemy_alive(actor: Dictionary, target_id: int, life: int) -> bool:
+	var enemy: Dictionary = actors.get(target_id, {})
+	return not enemy.is_empty() and enemy.hp > 0 and enemy.life == life and enemy.team != actor.team
+
+func explode(grenade: Dictionary) -> void:
+	var center: Vector3 = grenade.p + Vector3.UP * 0.1
+	for quad: Dictionary in vehicles.values():
+		var at: Vector3 = quad.p
+		var power := 1.0 - at.distance_to(center) / 5.8
+		if power > 0.0 and Arena.world_hit(center, at).is_equal_approx(at):
+			damage_vehicle(quad, roundi(174.0 * power), grenade.owner)
+	for id: int in actors:
+		var actor: Dictionary = actors[id]
+		if actor.hp <= 0:
+			continue
+		var torso: Vector3 = actor.p + Vector3.UP * Arena.eye(actor.stance) * 0.65
+		var away := torso - center
+		var power := 1.0 - away.length() / 6.0
+		var amount := roundi(125 * power)
+		if amount <= 0 or not Arena.world_hit(center, torso).is_equal_approx(torso):
+			continue
+		var toppled := power >= 0.20
+		var direction := Vector3(away.x, 0, away.z).normalized()
+		var impulse := direction * (power * 8.3) + Vector3.UP * (power * 3.4)
+		var down_ticks := roundi(44.0 + power * 40.0) if toppled else 0
+		damage(id, grenade.owner, amount, impulse, down_ticks, int(grenade.get("weapon", 3)))
+	event(3, grenade.owner, 0, center, Vector3.ZERO)
+
+func update_flags() -> void:
+	var locations := Arena.flags()
+	for index in range(locations.size()):
+		var balance := 0
+		var point: Vector3 = locations[index]
+		for actor: Dictionary in actors.values():
+			if (actor.hp > 0 and absf(actor.p.y - point.y) < 1.15
+					and Vector2(actor.p.x - point.x, actor.p.z - point.z).length_squared() < 10):
+				balance += 1 if actor.team == 0 else -1
+		if balance == 0:
+			continue
+		progress[index] = clampf(progress[index] + signf(balance) * 0.08, -1, 1)
+		if owners[index] == 0 and progress[index] <= 0:
+			owners[index] = -1
+		elif owners[index] == 1 and progress[index] >= 0:
+			owners[index] = -1
+		if absf(progress[index]) >= 0.999:
+			owners[index] = 0 if progress[index] > 0 else 1
+
+func bot_input(id: int, actor: Dictionary) -> Array:
+	var position: Vector3 = actor.p
+	var from := Arena.sight_position(actor, actor.yaw)
+	var yaw: float = actor.yaw
+	var pitch: float = actor.pitch
+	if actor.down > 0 or actor.recover > 0:
+		return [0, yaw, pitch]
+	if actor.ladder > 0:
+		return [2 if actor.ladder_down else 1, 0.0, 0.0]
+	if actor.bot_seen_id != 0 and not bot_enemy_alive(actor, actor.bot_seen_id, actor.bot_seen_life):
+		if actor.target == actor.bot_seen_id:
+			actor.target = 0
+		actor.bot_seen_id = 0
+		actor.bot_seen_tick = tick - 1000
+	var locations := Arena.flags()
+	var goal_index := bot_objective(id, actor, locations)
+	var point: Vector3 = locations[goal_index]
+	if actor.mount == 0 and tick >= actor.smoke_move_after and tick < actor.smoke_move_until:
+		return bot_walk(actor, actor.smoke_goal, 25, true)
+	var primary: int = actor.loadout[0]
+	var sniper := primary in Equipment.SNIPERS and bool(slot_mask & 1)
+	var enemy := refresh_bot_target(id, actor, from, sniper)
+	if not enemy.is_empty():
+		actor.impact_until = 0
+		if actor.mount > 0:
+			var quad: Dictionary = vehicles[actor.mount]
+			if actor.seat == 0 and quad.passenger != 0:
+				return bot_drive(id, actor, point)
+			if (actor.seat == 0 and position.distance_to(enemy.p) < 33.0 and absf(quad.speed) < 11.5
+					and posmod(id, 4) != 0) or (actor.seat == 1 and quad.driver == 0 and absf(quad.speed) < 2.0):
+				actor.return_quad = quad.id
+				actor.rally_after = tick + 80
+				actor.last_interact = tick
+				dismount(id, actor, true)
+			elif actor.seat == 0:
+				return bot_drive(id, actor, point)
+		var utility := bot_utility(id, actor, from, point, true)
+		if not utility.is_empty():
+			return utility
+		return bot_fight(id, actor, enemy, Vector3(actor.bot_aim_point) - from)
+
+	if actor.mount <= 0 and tick >= actor.impact_after and tick < actor.impact_until:
+		return [Arena.CROUCH, rotate_toward(yaw, actor.impact_heading, 0.044), move_toward(pitch, 0.0, 0.06)]
+
+	if actor.mount > 0:
+		if actor.seat == 0:
+			return bot_drive(id, actor, point)
+		var ride: Dictionary = vehicles[actor.mount]
+		if ride.driver != 0 or absf(ride.speed) > 2.3:
+			return [0, yaw, pitch]
+		actor.return_quad = ride.id
+		actor.rally_after = tick + 65
+		dismount(id, actor, true)
+	var lost_since: int = tick - actor.bot_seen_tick
+	if lost_since >= 12 and lost_since < 144:
+		var utility := bot_utility(id, actor, from, point, false)
+		if not utility.is_empty():
+			return utility
+	var returning: bool = actor.return_quad > 0 and tick >= actor.rally_after and lost_since > 82
+	if (not vehicles.is_empty() and actor.mount == 0 and tick >= actor.drive_avoid_until
+			and (returning or tick - actor.last_interact > 145)
+			and position.distance_to(point) > (16.5 if returning else 28.0) and posmod(id, 3) != 0):
+		var parking: Dictionary = {}
+		var best_distance := 11.0
+		for quad: Dictionary in vehicles.values():
+			var seat_point: Vector3 = quad.p + Vector3.UP * 0.6
+			var distance := position.distance_to(quad.p)
+			var rider: Dictionary = actors.get(quad.driver, {})
+			var crew: bool = (quad.passenger == 0 and not rider.is_empty() and rider.team == actor.team
+				and absf(quad.speed) < 3.7)
+			if (quad.hp > 0 and (quad.driver == 0 or crew) and distance < best_distance
+					and Arena.world_hit(from, seat_point).is_equal_approx(seat_point)):
+				parking = quad
+				best_distance = distance
+		if not parking.is_empty():
+			if best_distance < 3.05:
+				var seat_index := 0 if parking.driver == 0 else 1
+				mount_actor(id, actor, parking.id, seat_index)
+				actor.vehicle_goal = Vector3.ZERO
+				actor.erase("road")
+				actor.return_quad = 0
+				if seat_index == 1:
+					return [0, yaw, pitch]
+				return bot_drive(id, actor, point)
+			return bot_walk(actor, parking.p, 21, false)
+	if sniper and posmod(id, 3) != 1 and posmod(tick + id * 41, 1860) < 1370:
+		var post := sniper_position(actor, point)
+		if post[1]:
+			var view_point: Vector3 = point - position
+			var heading := atan2(-view_point.x, -view_point.z)
+			return [Arena.CROUCH, rotate_toward(yaw, heading, 0.065), 0.0]
+		if post[2]:
+			actor.ladder_down = false
+			return bot_approach_ladder(actor, post[0], false)
+		point = post[0]
+		goal_index += 10
+	if goal_index < 10 and map_id == 1:
+		for ladder: Array in Forest.ladders:
+			var top: Vector3 = ladder[1]
+			if absf(position.y - top.y) < 0.26 and absf(position.x - top.x) < 1.65 \
+					and position.z >= top.z - 3.40 and position.z < top.z + 0.15:
+				actor.ladder_down = true
+				return bot_approach_ladder(actor, top - Vector3.BACK * Arena.LADDER_LANDING, true)
+	if lost_since < 180 and primary in Equipment.SHOTGUNS:
+		return bot_walk(actor, actor.bot_seen, 22, true)
+	if goal_index < locations.size() and position.distance_squared_to(point) < 121.0:
+		return bot_hold_flag(id, actor, goal_index, point)
+	if map_id == 1 and goal_index < locations.size():
+		if actor.flanking:
+			if tick < actor.flank_until and position.distance_squared_to(actor.flank) > 10.0:
+				return bot_walk(actor, actor.flank, goal_index, true)
+			actor.flanking = false
+		return bot_walk(actor, point, goal_index, true)
+	var epoch := floori(float(tick + id * 67) / 490.0)
+	if actor.route_epoch != epoch or actor.nav_goal != goal_index:
+		actor.route_epoch = epoch
+		actor.approach = tactical_point(position, point, id, epoch, sniper)
+	if position.distance_to(actor.approach) > 2.0 and actor.approach.distance_to(point) > 2.0:
+		return bot_walk(actor, actor.approach, goal_index, true)
+	actor.approach = point
+	return bot_walk(actor, point, goal_index, true)
+
+func bot_objective(id: int, actor: Dictionary, locations: Array) -> int:
+	if actor.objective >= 0 and tick < actor.objective_check:
+		return actor.objective
+	actor.objective_check = tick + 390 + posmod(id * 19, 180)
+	var position: Vector3 = actor.p
+	var polarity := 1.0 if actor.team == 0 else -1.0
+	var allied_orders := PackedInt32Array()
+	allied_orders.resize(locations.size())
+	for ally_id: int in actors:
+		var ally: Dictionary = actors[ally_id]
+		if ally_id != id and ally_id < 0 and ally.hp > 0 and ally.team == actor.team and ally.objective >= 0:
+			allied_orders[ally.objective] += 1
+	var best := -INF
+	var selected := 0
+	for index in range(locations.size()):
+		var point: Vector3 = locations[index]
+		var distance := position.distance_to(point)
+		var securing: bool = owners[index] == actor.team
+		var under_attack := securing and progress[index] * polarity < 0.87
+		var priority := 31.0 if not securing else (35.0 if under_attack else 2.0)
+		var rank := priority - distance * (0.32 if map_id == 1 else 0.72)
+		rank -= allied_orders[index] * 13.0
+		rank += 6.0 * sin(id * 2.17 + index * 2.43)
+		if not securing and distance < 3.2:
+			rank += 45.0
+		if actor.objective == index:
+			rank += 6.0
+		if rank > best:
+			best = rank
+			selected = index
+	if actor.objective != selected:
+		actor.objective = selected
+		actor.flanking = false
+		var point: Vector3 = locations[selected]
+		var defending: bool = owners[selected] == actor.team and progress[selected] * polarity < 0.87
+		var needs_flank := posmod(id, 3) == 1 or (actors.size() >= 7 and posmod(id, 3) != 0)
+		if map_id == 1 and actor.mount == 0 and needs_flank and not defending and position.distance_to(point) > 23.0:
+			actor.flank = forest_flank(id, actor, point)
+			actor.flanking = not Vector3(actor.flank).is_equal_approx(point)
+			actor.flank_until = tick + maxi(600, roundi(position.distance_to(actor.flank) * 23.0))
+	return selected
+
+func forest_flank(id: int, actor: Dictionary, goal: Vector3) -> Vector3:
+	var position: Vector3 = actor.p
+	var direct := (goal - position).slide(Vector3.UP)
+	var side := direct.normalized().cross(Vector3.UP)
+	var bias := -1.0 if posmod(id + actor.life, 2) == 0 else 1.0
+	var candidates: Array = []
+	for key in range(Forest.FLANK_WAYPOINTS.size()):
+		var at: Vector2 = Forest.FLANK_WAYPOINTS[key]
+		var point := Vector3(at.x, Arena.ground(at.x, at.y), at.y)
+		var first := (point - position).slide(Vector3.UP)
+		var remaining := (goal - point).slide(Vector3.UP).length()
+		var extra := first.length() + remaining - direct.length()
+		var offset := first.dot(side)
+		if first.length() < 12.0 or remaining < 9.0 or extra > 18.0 + direct.length() * 0.28 or absf(offset) < 7.0:
+			continue
+		if Arena.body_blocked(point, Arena.body_height(0), 0.54):
+			continue
+		var edge := maxf(absf(at.x), absf(at.y))
+		var score := 9.0 * signf(offset) * bias + minf(absf(offset), 32.0) * 0.35 - extra * 0.5
+		score += 9.5 * smoothstep(67.0, 94.0, edge) + 6.0 * sin(id * 1.5 + key * 1.71)
+		if not bot_can_see(goal + Vector3.UP * 1.55, point + Vector3.UP * 1.3):
+			score += 6.0
+		for ally_id: int in actors:
+			var ally: Dictionary = actors[ally_id]
+			if ally_id != id and ally.hp > 0 and ally.team == actor.team and ally.flanking:
+				if point.distance_squared_to(ally.flank) < 225.0:
+					score -= 14.0
+		candidates.append([score, point])
+	candidates.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for index in range(mini(3, candidates.size())):
+		var point: Vector3 = candidates[index][1]
+		var approach := Navigation.path(position, point)
+		if approach.is_empty() or approach[-1].distance_squared_to(point) > 9.0:
+			continue
+		var exit := Navigation.path(point, goal)
+		if not exit.is_empty() and exit[-1].distance_squared_to(goal) <= 9.0:
+			return point
+	return goal
+
+func bot_hold_flag(id: int, actor: Dictionary, flag: int, point: Vector3) -> Array:
+	var position: Vector3 = actor.p
+	actor.flanking = false
+	var polarity := 1.0 if actor.team == 0 else -1.0
+	var defending: bool = owners[flag] == actor.team and progress[flag] * polarity >= 0.87
+	if actor.station_flag != flag or actor.station_defends != defending:
+		actor.station_flag = flag
+		actor.station_defends = defending
+		var radius := 5.2 + posmod(id, 4) * 0.75 if defending else 1.45 + posmod(id, 4) * 0.24
+		var best := INF
+		actor.station = point
+		for slot in range(10):
+			var heading := TAU * posmod(slot + id * 3, 10) / 10.0
+			var spot := point + Arena.direction(heading, 0.0) * radius
+			spot.y = Arena.floor_height(spot, point.y + 0.12)
+			if absf(spot.y - point.y) > 0.85 or Arena.body_blocked(spot, Arena.body_height(0), 0.45):
+				continue
+			var eye := point + Vector3.UP
+			if not Arena.world_hit(spot + Vector3.UP, eye).is_equal_approx(eye):
+				continue
+			var rank := float(slot) * 0.9 + position.distance_to(spot) * 0.28
+			for ally_id: int in actors:
+				var ally: Dictionary = actors[ally_id]
+				if ally_id != id and ally_id < 0 and ally.hp > 0 and ally.team == actor.team and ally.objective == flag and ally.station_flag == flag:
+					if spot.distance_squared_to(ally.station) < 3.0:
+						rank += 13.0
+			if rank < best:
+				best = rank
+				actor.station = spot
+	var station: Vector3 = actor.station
+	if position.distance_squared_to(station) > 0.85:
+		return bot_walk(actor, station, flag, false)
+	var outward := (station - point).slide(Vector3.UP)
+	var heading := atan2(-outward.x, -outward.z) if not outward.is_zero_approx() else id * 2.4
+	heading += sin(float(tick) * 0.016 + id) * 0.17
+	return [0, rotate_toward(actor.yaw, heading, 0.039), move_toward(actor.pitch, 0.0, 0.05)]
+
+func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) -> Array:
+	var position: Vector3 = actor.p
+	var delta := point - position
+	var close := delta.length_squared() <= 8.0 and absf(delta.y) <= 0.65 and Navigation.clear_walk(position, point)
+	var moved_goal: bool = Vector3(actor.nav_point).distance_squared_to(point) > (0.50 if goal_index < 10 else 7.0)
+	if actor.nav_goal != goal_index or moved_goal or (tick >= actor.nav_check and not close):
+		actor.nav_goal = goal_index
+		actor.nav_check = tick + 76
+		actor.nav_point = point
+		actor.path = PackedVector3Array() if close else Navigation.path(position, point)
+		# The nearest graph node can be behind a bot already traversing that edge.
+		if actor.path.size() > 1 and Navigation.clear_walk(position, actor.path[1]):
+			actor.path.remove_at(0)
+	var path: PackedVector3Array = actor.path
+	while not path.is_empty() and position.distance_squared_to(path[0]) < 0.78:
+		path.remove_at(0)
+	actor.path = path
+	if not close and not path.is_empty():
+		delta = path[0] - position
+	var yaw: float = actor.yaw
+	if delta.slide(Vector3.UP).length_squared() < 0.16:
+		return [0, yaw, move_toward(float(actor.pitch), 0.0, 0.05)]
+	var heading := atan2(-delta.x, -delta.z)
+	yaw = rotate_toward(yaw, heading, 0.09)
+	var keys := 0
+	if absf(angle_difference(yaw, heading)) < (0.24 if delta.length_squared() < 4.0 else 0.49):
+		keys = 1 | (Arena.RUN if sprint else 0)
+		if absf(delta.y) < 0.8:
+			var front := position + Arena.direction(yaw, 0.0) * 0.55
+			if (Arena.body_blocked(front, Arena.body_height(0))
+					and not Arena.body_blocked(front + Vector3.UP * 0.58, Arena.body_height(0))):
+				keys |= Arena.JUMP
+	return [keys, yaw, move_toward(float(actor.pitch), 0.0, 0.05)]
+
+func tactical_point(position: Vector3, goal: Vector3, id: int, epoch: int, sniper: bool) -> Vector3:
+	var direction := (goal - position).slide(Vector3.UP)
+	if direction.length_squared() < 78.0 or absf(goal.y - position.y) > 2.0:
+		return goal
+	var side := direction.normalized().cross(Vector3.UP)
+	var bias := -1.0 if posmod(id + epoch, 2) == 0 else 1.0
+	for index in range(4):
+		var radius := minf(direction.length() * 0.28, 12.0 if sniper else 7.5)
+		var probe := position.lerp(goal, 0.53 + 0.08 * posmod(id + index, 3))
+		probe += side * radius * (bias if index < 2 else -bias) * (1.0 if index % 2 == 0 else 0.46)
+		if maxf(absf(probe.x), absf(probe.z)) >= Arena.bounds() - 0.8:
+			continue
+		probe.y = Arena.ground(probe.x, probe.z)
+		if not Arena.body_blocked(probe, Arena.body_height(0), 0.45):
+			return probe
+	return goal
+
+func sniper_position(actor: Dictionary, flag: Vector3) -> Array:
+	var position: Vector3 = actor.p
+	if map_id == 0:
+		if not actor.has("post_flag") or actor.post_flag != flag or tick >= int(actor.get("post_check", 0)):
+			actor.post_flag = flag
+			actor.post_check = tick + 285
+			var at := Vector3(-29.5 if flag.x < 0.0 else 29.5, 0.0, 8.0 if actor.team == 0 else -8.0)
+			at.y = Arena.ground(at.x, at.z)
+			var best := INF
+			for deck: AABB in Arena.Layout.decks:
+				var perch := deck.get_center()
+				perch.y = deck.end.y
+				var distance := perch.distance_to(flag)
+				if distance < 8.0 or Arena.body_blocked(perch, Arena.body_height(1), 0.42):
+					continue
+				var watch := flag + Vector3.UP * 0.92
+				if not Arena.world_hit(perch + Vector3.UP * 1.15, watch).is_equal_approx(watch):
+					continue
+				var rank := absf(distance - 23.0) + position.distance_to(perch) * 0.37
+				rank += sin(float(actor.number) * 2.43 + perch.z * 1.47) * 5.0
+				if rank < best:
+					at = perch
+					best = rank
+			actor.post_point = at
+		var at: Vector3 = actor.post_point
+		return [at, position.distance_to(at) < 1.65, false]
+	if map_id != 1:
+		var post := tactical_point(position, flag, -int(actor.number), int(tick / 490.0), true)
+		return [post, position.distance_to(post) < 2.0, false]
+	if actor.get("post_flag") != flag:
+		var best := INF
+		for ladder: Array in Forest.ladders:
+			var top_point: Vector3 = ladder[1]
+			var distance := top_point.distance_to(flag)
+			var score: float = position.distance_to(ladder[0]) * 0.55 + absf(distance - 25.0)
+			var lookout := top_point + Vector3(0, 1.25, -0.8)
+			if not bot_can_see(lookout, flag + Vector3.UP * 1.1):
+				score += 29.0
+			score += 8.0 * sin(float(actor.number) * 1.17 + top_point.x)
+			if score < best:
+				best = score
+				actor.post_ladder = ladder
+		actor.post_flag = flag
+	var selected: Array = actor.post_ladder
+	var foot: Vector3 = selected[0]
+	var top: Vector3 = selected[1]
+	if absf(position.x - top.x) < 1.8 and absf(position.y - top.y) < 0.20 \
+			and position.z < top.z + 0.24 and position.z > top.z - 3.5:
+		return [top, true, false]
+	var lane := foot + Vector3.BACK * Arena.LADDER_HANG
+	if absf(position.y - foot.y) < 1.15 and position.distance_squared_to(lane) < 6.0 and position.z > top.z:
+		return [lane, false, true]
+	return [lane + Vector3.BACK * 0.55, false, false]
+
+func bot_approach_ladder(actor: Dictionary, point: Vector3, down: bool) -> Array:
+	var position: Vector3 = actor.p
+	var yaw: float = actor.yaw
+	if Arena.ladder_at(position, down) != 0:
+		return [(2 if down else 1) if absf(angle_difference(yaw, 0.0)) < 0.78 else 0,
+			rotate_toward(yaw, 0.0, 0.22), 0.0]
+	var offset := point - position
+	var heading := atan2(-offset.x, -offset.z)
+	yaw = rotate_toward(yaw, heading, 0.22)
+	return [1 if absf(angle_difference(yaw, heading)) < 0.40 else 0, yaw, 0.0]
+
+func bot_fight(id: int, actor: Dictionary, enemy: Dictionary, aim: Vector3) -> Array:
+	var primary: int = actor.loadout[0] if (slot_mask & 1) != 0 else actor.loadout[1]
+	if primary in Equipment.SHOTGUNS and aim.length() > (14.0 if primary == Equipment.NOVA else 8.5) and actor.mount == 0:
+		var position: Vector3 = actor.p
+		var direct: Vector3 = enemy.p
+		var side := aim.slide(Vector3.UP).normalized().cross(Vector3.UP)
+		var flank := direct + side * (3.4 if posmod(id, 2) == 0 else -3.4)
+		flank.y = Arena.ground(flank.x, flank.z)
+		if aim.length() > 15.0 and absf(position.y - direct.y) < 1.3 and not Arena.body_blocked(flank, Arena.body_height(0)):
+			direct = flank
+		return bot_walk(actor, direct, 23, true)
+	return bot_shoot(id, actor, aim)
+
+func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
+	var style := posmod(id, 4)
+	var keys := 0
+	var range_to_enemy := aim.length()
+	var primary: int = actor.loadout[0]
+	if (slot_mask & 1) == 0 or ((slot_mask & 2) != 0 and range_to_enemy < 9 and primary in Equipment.SNIPERS):
+		keys |= Arena.SIDEARM
+	var weapon: int = actor.loadout[1] if keys & Arena.SIDEARM else primary
+	var firing_range := 15.0 if weapon == Equipment.NOVA else (11.0 if weapon == Equipment.XM1014
+		else (76.0 if weapon in Equipment.SNIPERS else 42.0))
+	match weapon:
+		Equipment.VSS: firing_range = 54.0
+		Equipment.UMP: firing_range = 29.0
+		Equipment.MG3: firing_range = 51.0
+	if Equipment.slot_for(weapon) == 1:
+		firing_range = 31.0 if weapon in [Equipment.DEAGLE, Equipment.REVOLVER] else 21.0
+	var velocity: Vector2 = actor.bot_aim_velocity
+	var travel: float = range_to_enemy / Equipment.SPEED[weapon]
+	aim += Vector3(velocity.x, 0, velocity.y) * travel * (0.83 if style != 3 else 0.55)
+	aim.y += Equipment.gravity(weapon) * travel * travel * 0.5
+	var kick: Vector2 = actor.kick * [0.86, 0.68, 0.92, 0.47][style]
+	var sway: float = sin(tick * 0.11 + id * 1.9) * [0.012, 0.021, 0.008, 0.032][style]
+	var horizontal_sway: float = cos(tick * 0.075 + id * 1.3) * [0.016, 0.026, 0.012, 0.036][style]
+	var goal := atan2(-aim.x, -aim.z) + horizontal_sway - kick.x
+	var yaw := rotate_toward(float(actor.yaw), goal, [0.041, 0.057, 0.036, 0.049][style])
+	var aim_pitch := atan2(aim.y, Vector2(aim.x, aim.z).length()) + sway - kick.y
+	var pitch := move_toward(float(actor.pitch), aim_pitch, 0.045)
+	var window := posmod(tick + id * 11, [65, 77, 92, 61][style])
+	var fire_window: int = [17, 34, 13, 26][style]
+	if weapon == Equipment.MG3:
+		fire_window += 6
+	elif weapon == Equipment.VSS:
+		fire_window = mini(22, fire_window)
+	var precision := weapon in Equipment.SNIPERS or weapon in [Equipment.DEAGLE, Equipment.REVOLVER, Equipment.VSS]
+	var tolerance := 0.034 if precision else (0.105 if weapon in Equipment.SHOTGUNS else 0.067)
+	var vertical_error := absf(aim_pitch - pitch)
+	if (range_to_enemy <= firing_range and tick >= actor.aim_after and window < fire_window
+			and absf(angle_difference(yaw, goal)) < tolerance and vertical_error < tolerance * 1.65):
+		if actor.weapon in Equipment.AUTOMATIC or tick >= actor.cooldown and not actor.fire_held:
+			var eye := Arena.sight_position(actor, yaw)
+			var line := eye + Arena.direction(yaw + actor.kick.x, pitch + actor.kick.y) * range_to_enemy
+			var contact := actor_hit(id, eye, line)
+			var blocker: int = contact[0]
+			keys |= Arena.AIM
+			if (blocker == 0 or actors[blocker].team != actor.team) and bot_can_see(eye, contact[1]):
+				keys |= Arena.FIRE
+	if (style == 0 or style == 2) and range_to_enemy > 11.0:
+		keys |= Arena.CROUCH
+	elif style == 1 or style == 3:
+		if window < 16:
+			keys |= 4 if posmod(id + floori(tick / 180.0), 2) == 0 else 8
+		if ((primary in Equipment.SHOTGUNS or style == 1) and range_to_enemy > 9.0
+				and actor.mount == 0 and absf(angle_difference(yaw, goal)) < 0.23):
+			keys |= 1
+	if weapon == Equipment.MG3 and range_to_enemy > 14.0:
+		keys = (keys & ~15) | Arena.CROUCH
+	if actor.mount == 0 and range_to_enemy > firing_range:
+		return bot_walk(actor, actor.bot_seen, 24, true)
+	if actor.mount == 0 and weapon in Equipment.SNIPERS and range_to_enemy < 18.0:
+		var back := Vector3(actor.p) - Arena.direction(yaw, 0.0) * 0.75
+		if not Arena.body_blocked(back, Arena.body_height(0)):
+			keys = (keys & ~Arena.CROUCH) | 2
+	elif actor.mount == 0 and Equipment.slot_for(weapon) == 1 and not precision:
+		if range_to_enemy > 13.0:
+			keys = (keys & ~Arena.CROUCH) | 1
+		elif range_to_enemy < 8.0 and window < 22:
+			keys |= 4 if posmod(id + floori(tick / 130.0), 2) == 0 else 8
+	return [keys, yaw, pitch]
+
+func bot_utility(id: int, actor: Dictionary, from: Vector3, objective: Vector3, visible: bool) -> Array:
+	if (actor.grenades_left == 0 or actor.throw_at > 0 or actor.mount != 0 or tick < actor.bot_grenade_after
+			or not bot_enemy_alive(actor, actor.bot_seen_id, actor.bot_seen_life)):
+		return []
+	var last: Vector3 = actor.bot_seen
+	var position: Vector3 = actor.p
+	var toward := (last - position).slide(Vector3.UP)
+	var distance := toward.length()
+	var weapon: int = actor.loadout[2]
+	match weapon:
+		Equipment.FRAG:
+			if not visible:
+				return bot_throw_at(id, actor, from, last, weapon)
+		Equipment.SMOKE:
+			var retreat: bool = actor.hp <= 48
+			if distance < 10.0 or distance > 43.0 or (not visible and not retreat):
+				return []
+			var goal_delta := (objective - position).slide(Vector3.UP)
+			if not retreat and (goal_delta.length() < 7.0 or toward.normalized().dot(goal_delta.normalized()) < 0.25):
+				return []
+			var screen := position + toward.normalized() * clampf(distance * 0.50, 5.0, 14.0)
+			screen.y = Arena.floor_height(screen, from.y + 0.4, 0.0)
+			if smoke_blocks(from, last + Vector3.UP):
+				return []
+			var command := bot_throw_at(id, actor, from, screen, weapon)
+			if not command.is_empty() and (command[0] & Arena.GRENADE) != 0:
+				actor.smoke_goal = smoke_retreat(position, -toward.normalized()) if retreat else objective
+			return command
+		Equipment.MOLOTOV:
+			var on_objective := last.distance_to(objective) <= 7.5
+			var enemy: Dictionary = actors[actor.bot_seen_id]
+			if distance < 5.5 or distance > 24.0:
+				return []
+			if on_objective or (visible and (enemy.planar.length() < 1.8 or enemy.down > 0)):
+				return bot_throw_at(id, actor, from, last, weapon)
+		Equipment.FLASH:
+			if visible and distance >= 9.0 and distance <= 25.0:
+				var point := position + toward.normalized() * (distance - 2.0)
+				point.y = Arena.floor_height(point, last.y + 0.3, 0.0)
+				return bot_throw_at(id, actor, from, point, weapon)
+	return []
+
+func smoke_retreat(position: Vector3, away: Vector3) -> Vector3:
+	var best := 0.0
+	var result := position
+	var edge := Arena.bounds() - 1.0
+	for angle: float in [0.0, -0.65, 0.65, -1.20, 1.20]:
+		var point := position + away.rotated(Vector3.UP, angle) * 8.0
+		point.x = clampf(point.x, -edge, edge)
+		point.z = clampf(point.z, -edge, edge)
+		point.y = Arena.floor_height(point, position.y + 1.15, 0.0)
+		if Arena.body_blocked(point, Arena.body_height(0)):
+			continue
+		var delta := (point - position).slide(Vector3.UP)
+		var score := delta.length() + delta.dot(away) * 0.70
+		if score > best:
+			best = score
+			result = point
+	return result
+
+func bot_throw_at(id: int, actor: Dictionary, from: Vector3, target: Vector3, weapon: int) -> Array:
+	var delta := target - from
+	var distance := Vector2(delta.x, delta.z).length()
+	if distance < 4.5 or distance > 39.0:
+		return []
+	var safety := 5.2 if weapon == Equipment.FRAG or weapon == Equipment.FLASH else 2.85
+	if weapon != Equipment.SMOKE and allies_near(actor.team, target, safety):
+		return []
+	var goal := atan2(-delta.x, -delta.z)
+	var yaw := rotate_toward(float(actor.yaw), goal, 0.13)
+	if absf(angle_difference(yaw, goal)) > 0.12:
+		return [0, yaw, 0.43]
+	if tick % 8 != posmod(id, 8):
+		return []
+	var interval := Arena.TICK * 3.0
+	var fuses := int(Grenade.fuse_ticks(weapon) / 3.0)
+	var margin := 4.7 if weapon in [Equipment.FRAG, Equipment.FLASH] else (2.65 if weapon == Equipment.SMOKE else 2.1)
+	var best := margin
+	var result: Array = []
+	var modes := [true, false] if distance < 15.0 else [false]
+	for short: bool in modes:
+		for pitch: float in [-1.12, -0.89, -0.67, -0.46, -0.25, -0.05, 0.13, 0.31, 0.56, 0.74]:
+			var sample := {p = Grenade.launch(from, yaw, pitch), velocity = Grenade.velocity(yaw, pitch, actor.planar, weapon, short)}
+			for step in range(fuses):
+				if Grenade.step(sample, interval, weapon == Equipment.MOLOTOV):
+					break
+			var impact: Vector3 = sample.p
+			var error := impact.distance_to(target)
+			if error < best and (weapon == Equipment.SMOKE or not allies_near(actor.team, impact, safety)):
+				best = error
+				result = [Arena.GRENADE | (Arena.AIM if short else 0), yaw, pitch]
+	return result
+
+func allies_near(team: int, at: Vector3, distance: float) -> bool:
+	for ally: Dictionary in actors.values():
+		if ally.hp > 0 and ally.team == team and Vector3(ally.p).distance_squared_to(at) < distance * distance:
+			return true
+	return false
+
+func bot_drive(id: int, actor: Dictionary, goal: Vector3) -> Array:
+	var quad: Dictionary = vehicles[actor.mount]
+	var p: Vector3 = quad.p
+	var distance := (p - goal).slide(Vector3.UP).length()
+	var parking_distance := 11.5 if posmod(id, 4) == 0 else 15.0
+	if distance < parking_distance:
+		return bot_park(id, actor, quad)
+	if actor.vehicle_goal != goal or not actor.has("road"):
+		actor.vehicle_goal = goal
+		actor.road = Navigation.driving_path(p, goal)
+		actor.drive_mark = p
+		actor.drive_check = tick + 90
+		actor.drive_reverse = 0
+		actor.drive_attempts = 0
+		actor.drive_escape_steer = 4
+	var path: PackedVector3Array = actor.road
+	while path.size() > 1 and p.distance_squared_to(path[0]) < 5.5:
+		path.remove_at(0)
+	if path.size() > 1 and p.distance_squared_to(path[1]) < 66.0 and Vehicle.route_clear(p, path[1]):
+		path.remove_at(0)
+	actor.road = path
+	if path.is_empty() or (path.size() == 1 and p.distance_squared_to(path[0]) < 4.0):
+		return bot_park(id, actor, quad)
+	if tick >= actor.drive_check:
+		var gained: float = (p - Vector3(actor.drive_mark)).slide(Vector3.UP).length()
+		actor.drive_mark = p
+		actor.drive_check = tick + 90
+		if gained < 1.15:
+			actor.drive_attempts += 1
+			if actor.drive_attempts >= 3:
+				return bot_park(id, actor, quad)
+			var reverse := Arena.direction(quad.yaw + PI, 0.0) * 2.4
+			var left := Vehicle.sweep(p, reverse.rotated(Vector3.UP, 0.42), quad.yaw)
+			var right := Vehicle.sweep(p, reverse.rotated(Vector3.UP, -0.42), quad.yaw)
+			actor.drive_escape_steer = 4 if float(right[0]) >= float(left[0]) else 8
+			actor.drive_reverse = tick + 51
+		elif tick >= actor.drive_reverse:
+			actor.drive_attempts = 0
+	if tick < actor.drive_reverse:
+		return [2 | int(actor.drive_escape_steer), quad.yaw, 0.0]
+	if tick == actor.drive_reverse:
+		var updated := Navigation.driving_path(p, goal)
+		if not updated.is_empty():
+			actor.road = updated
+
+	var offset := path[0] - p
+	var desired := atan2(-offset.x, -offset.z)
+	var speed := absf(quad.speed)
+	var lookahead := clampf(1.7 + speed * 0.39, 2.0, 7.4)
+	var heading := float(quad.yaw)
+	var clearance := 0.0
+	var best := -INF
+	for steer in [0.0, -0.38, 0.38, -0.75, 0.75]:
+		var next := wrapf(float(quad.yaw) + steer, -PI, PI)
+		var clip := Vehicle.sweep(p, Arena.direction(next, 0.0) * lookahead, quad.yaw)
+		var open: float = clip[0] * lookahead
+		var score: float = minf(open, 3.4) * 1.7 - absf(angle_difference(next, desired)) * 1.85 - absf(steer) * 0.35
+		if score > best:
+			best = score
+			heading = next
+			clearance = open
+	var turn := angle_difference(float(quad.yaw), heading)
+	var heading_error := absf(angle_difference(float(quad.yaw), desired))
+	var target_speed := minf(11.8 - heading_error * 2.65, 1.5 + clearance * 2.0)
+	var keys := 4 if turn > 0.07 else (8 if turn < -0.07 else 0)
+	if keys == 0 and heading_error > 0.18:
+		keys = 4 if angle_difference(float(quad.yaw), desired) > 0.0 else 8
+	if speed > target_speed + 0.65:
+		keys |= Arena.JUMP
+	elif speed < target_speed - 0.45:
+		keys |= 1
+	if clearance < 0.55 and speed < 1.1:
+		keys = 2 | (4 if turn < 0 else 8)
+	return [keys, heading, 0.0]
+
+func bot_park(id: int, actor: Dictionary, quad: Dictionary) -> Array:
+	if Vector2(quad.velocity).length() > 2.7:
+		return [Arena.JUMP, actor.yaw, 0.0]
+	actor.last_interact = tick
+	actor.drive_avoid_until = tick + 370
+	actor.return_quad = quad.id
+	actor.rally_after = tick + 145
+	dismount(id, actor, true)
+	return [1, actor.yaw, 0.0]
+
+func snapshot() -> PackedByteArray:
+	var out := StreamPeerBuffer.new()
+	out.put_u32(tick)
+	out.put_u8(winner + 1)
+	out.put_u16(round_number & 65535)
+	out.put_u16(ceili(float((restart_at - tick) if winner >= 0 else (ROUND_TICKS - tick + round_started)) / 60.0))
+	out.put_u16(score[0])
+	out.put_u16(score[1])
+	for index in range(owners.size()):
+		out.put_u8(owners[index] + 1)
+		out.put_16(roundi(progress[index] * 1000))
+	out.put_u8(actors.size())
+	for id: int in actors:
+		var actor: Dictionary = actors[id]
+		out.put_32(id)
+		for axis: float in [actor.p.x, actor.p.y, actor.p.z, actor.v]:
+			out.put_16(roundi(axis * 100))
+		out.put_16(roundi(wrapf(actor.yaw, -PI, PI) * 10000))
+		out.put_16(roundi(actor.pitch * 10000))
+		out.put_u8(actor.stance | (actor.team << 2) | (actor.weapon << 3))
+		out.put_u8(actor.hp)
+		out.put_u16(actor.life)
+		var throwable: bool = actor.weapon in Equipment.THROWN
+		out.put_u8(utility_charges(actor, actor.weapon) if throwable else actor.magazines[actor.weapon])
+		out.put_u8(0 if throwable else actor.reserve[actor.weapon])
+		out.put_u8(int(actor.reload != 0) | (int(actor.grenades_left > 0) << 1) | (int(actor.sprint) << 2)
+			| (int(actor.waiting) << 3) | (int(actor.air_tuck) << 4))
+		out.put_u8(clampi(int(actor.reload) - tick, 0, 255))
+		out.put_u8(clampi(int(actor.equip_until) - tick, 0, 255))
+		out.put_u8(actor.down)
+		out.put_u8(actor.recover)
+		out.put_u8(actor.quiet_ticks)
+		out.put_u8(actor.raise_ticks)
+		out.put_16(roundi(wrapf(actor.fall_yaw, -PI, PI) * 10000.0))
+		out.put_16(roundi(actor.drift.x * 100))
+		out.put_16(roundi(actor.drift.y * 100))
+		out.put_16(roundi(actor.planar.x * 100))
+		out.put_16(roundi(actor.planar.y * 100))
+		out.put_8(roundi(actor.lean * 100))
+		out.put_8(actor.mount)
+		out.put_u8(actor.seat | (actor.ladder << 1))
+		out.put_16(roundi(actor.kick.x * 10000))
+		out.put_16(roundi(actor.kick.y * 10000))
+		out.put_u16(actor.shots_fired & 65535)
+		out.put_u16(actor.number & 65535)
+		out.put_16(clampi(actor.kills, -32768, 32767))
+		out.put_u16(actor.deaths & 65535)
+		out.put_u16(actor.assists & 65535)
+	out.put_u8(vehicles.size())
+	for quad: Dictionary in vehicles.values():
+		out.put_u8(quad.id)
+		for value: float in [quad.p.x, quad.p.y, quad.p.z, quad.speed, quad.air]:
+			out.put_16(roundi(value * 100))
+		for angle: float in [quad.yaw, quad.pitch, quad.roll]:
+			out.put_16(roundi(angle * 10000))
+		out.put_u16(quad.hp)
+		out.put_32(quad.driver)
+		out.put_32(quad.passenger)
+	out.put_u8(grenades.size())
+	for grenade: Dictionary in grenades:
+		out.put_u16(grenade.id & 65535)
+		out.put_u8(grenade.weapon)
+		for value: float in [grenade.p.x, grenade.p.y, grenade.p.z]:
+			out.put_16(roundi(value * 100))
+	out.put_u8(zones.size())
+	for zone: Dictionary in zones:
+		out.put_u16(zone.id & 65535)
+		out.put_u8(zone.weapon)
+		out.put_u16(zone.expires - tick)
+		for value: float in [zone.p.x, zone.p.y, zone.p.z]:
+			out.put_16(roundi(value * 100))
+	var relevant := shots.slice(maxi(0, shots.size() - 14))
+	out.put_u8(relevant.size())
+	for shot: Array in relevant:
+		out.put_u32(shot[0])
+		out.put_u8(tick - int(shot[1]))
+		out.put_32(shot[2])
+		out.put_32(shot[6])
+		out.put_u8(shot[5])
+		for p: Vector3 in [shot[3], shot[4]]:
+			for value: float in [p.x, p.y, p.z]:
+				out.put_16(roundi(value * 100))
+	# Optional trailing state supports replay of a quad from each authoritative snapshot.
+	for quad: Dictionary in vehicles.values():
+		for value: float in [quad.velocity.x, quad.velocity.y, quad.turn_rate, quad.pitch_rate, quad.roll_rate, quad.steer]:
+			out.put_16(roundi(value * 1000))
+	for actor: Dictionary in actors.values():
+		out.put_u8(roundi(actor.pressure * 255.0))
+	for actor: Dictionary in actors.values():
+		out.put_u8(clampi(int(actor.cycle_until) - tick, 0, 255))
+	for actor: Dictionary in actors.values():
+		out.put_u8(int(actor.grenades_left) | (int(actor.supplies_left[0]) << 2) | (int(actor.supplies_left[1]) << 3))
+		out.put_u8(actor.repair_vehicle)
+	out.put_u8(packs.size())
+	for pack: Dictionary in packs:
+		out.put_u16(pack.id & 65535)
+		out.put_u8(pack.weapon | (pack.team << 5))
+		out.put_u8(pack.stock)
+		for value: float in [pack.p.x, pack.p.y, pack.p.z]:
+			out.put_16(roundi(value * 100))
+	return out.data_array

@@ -1,0 +1,178 @@
+extends RefCounted
+
+const LAUNCHER := 2
+const FRAG := 3
+const NOVA := 4
+const XM1014 := 5
+const M4 := 6
+const AWP := 7
+const SSG := 8
+const DEAGLE := 9
+const DUAL := 10
+const REVOLVER := 11
+const SMOKE := 12
+const MOLOTOV := 13
+const MG := 14
+const VSS := 15
+const UMP := 16
+const MG3 := 17
+const FLASH := 18
+const AMMO_PACK := 19
+const MED_PACK := 20
+const DRILL := 21
+const MAX_GRENADES := 2
+const REPAIR_RANGE := 2.85
+const NAMES := ["АК-47", "Пистолет", "РПГ-7", "Осколочная граната", "Nova", "XM1014",
+	"M4A1-S", "AWP", "SSG 08", "Desert Eagle", "Dual Berettas", "Револьвер", "Дымовая", "Молотов", "Станковый пулемёт",
+	"ВСС", "UMP-45", "MG3", "Светошумовая", "Ящик с боеприпасами", "Медкомплект", "Ремонтная дрель"]
+const SLOTS := [[0, NOVA, XM1014, M4, AWP, SSG, VSS, UMP, MG3], [1, DEAGLE, DUAL, REVOLVER],
+	[FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK], [LAUNCHER, AMMO_PACK, MED_PACK, DRILL]]
+const SLOT_NAMES := ["Основное", "Второе", "Метательный слот", "Спецснаряжение"]
+const DEFAULT := [0, 1, FRAG, LAUNCHER]
+const ALL := 15
+const SHOT_EVENT := 16
+const CAPACITY := [30, 12, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0]
+const RESERVE := [150, 48, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0]
+const COOLDOWN := [6, 12, 42, 0, 52, 18, 6, 86, 73, 15, 11, 28, 0, 0, 5, 20, 6, 4, 0, 0, 0, 0]
+const RELOAD := [105, 72, 188, 0, 33, 30, 115, 176, 154, 105, 130, 131, 0, 0, 184, 116, 100, 242, 0, 0, 0, 0]
+const DAMAGE := [33, 26, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29, 28, 0, 0, 0, 0]
+const SPEED := [146.0, 111.0, 51.0, 0.0, 114.0, 119.0, 154.0, 205.0, 180.0, 131.0, 111.0, 138.0, 0.0, 0.0, 150.0,
+	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0]
+const RECOIL := [0.026, 0.019, 0.052, 0.0, 0.057, 0.039, 0.017, 0.084, 0.061,
+	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0]
+const ACCURACY := [0.011, 0.021, 0.011, 0.0, 0.011, 0.028, 0.008, 0.003,
+	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0]
+const AUTOMATIC := [0, M4, XM1014, MG, UMP, MG3]
+const SHOTGUNS := [NOVA, XM1014]
+const SNIPERS := [AWP, SSG]
+const SCOPED := [AWP, SSG, VSS]
+const MANUAL_ACTIONS := [NOVA, AWP, SSG]
+const HAND_GRENADES := [FRAG, SMOKE, MOLOTOV, FLASH]
+const PACKS := [AMMO_PACK, MED_PACK]
+const THROWN := [FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK]
+const TOOLS := [FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK, DRILL]
+const SUPPRESSED := [M4, VSS]
+const PELLET_COUNT := 8
+
+static func slot_for(weapon: int) -> int:
+	for index in range(SLOTS.size()):
+		if weapon in SLOTS[index]:
+			return index
+	return 0
+
+static func selection(loadout: Array, slot: int) -> int:
+	return int(loadout[slot]) if slot < loadout.size() else int(DEFAULT[slot])
+
+static func first_weapon(loadout: Array, mask: int) -> int:
+	return selection(loadout, 0 if mask & 1 else 1)
+
+static func equip_ticks(weapon: int) -> int:
+	if weapon in TOOLS:
+		return 17
+	if slot_for(weapon) == 1:
+		return 18
+	return 28 if weapon in SNIPERS or weapon == LAUNCHER else 23
+
+static func valid_loadout(loadout: Array) -> bool:
+	if loadout.size() != DEFAULT.size():
+		return false
+	for index in range(DEFAULT.size()):
+		if typeof(loadout[index]) != TYPE_INT or loadout[index] not in SLOTS[index]:
+			return false
+	return true
+
+static func gravity(weapon: int) -> float:
+	if weapon == VSS:
+		return 4.1
+	return 8.6 if weapon == LAUNCHER else (3.2 if slot_for(weapon) == 1 else 2.4)
+
+static func projectile_velocity(weapon: int, velocity: Vector3, age: float, dt: float) -> Vector3:
+	if weapon == LAUNCHER:
+		var thrust := maxf(0.0, minf(age + dt, 0.38) - maxf(age, 0.055))
+		velocity += velocity.normalized() * 91.0 * thrust
+	return velocity + Vector3.DOWN * gravity(weapon) * dt
+
+static func movement_scale(weapon: int) -> float:
+	if weapon == AWP:
+		return 0.79
+	if weapon == MG3:
+		return 0.74
+	if weapon == LAUNCHER:
+		return 0.76
+	return 1.0
+
+static func recover_kick(kick: Vector2, weapon: int) -> Vector2:
+	var decay := 0.0053 if weapon in SNIPERS else (0.0019 if weapon in AUTOMATIC else 0.0034)
+	if weapon in [DEAGLE, REVOLVER]:
+		decay = 0.0024 if kick.length_squared() > 0.0016 else 0.0045
+	return kick.move_toward(Vector2.ZERO, decay)
+
+static func recover_pressure(pressure: float, weapon: int) -> float:
+	return maxf(0.0, pressure - (0.013 if weapon in [DEAGLE, REVOLVER] else 0.025))
+
+static func shot_pressure(pressure: float) -> float:
+	return minf(1.0, pressure + 0.44)
+
+static func add_kick(kick: Vector2, weapon: int, sequence: int, aimed: bool, stance: int, pressure: float) -> Vector2:
+	var strength: float = RECOIL[weapon] * (0.76 if aimed else 1.0) * (0.81 if stance > 0 else 1.0)
+	var growth := 1.25 if weapon in [DEAGLE, REVOLVER] else (0.88 if slot_for(weapon) == 1 else 0.48)
+	strength *= 1.0 + pressure * growth
+	var sway := -0.72 if sequence % 2 == 0 else 0.72
+	if weapon != DUAL:
+		sway = sin(sequence * 0.85 + weapon * 1.71)
+	var side := sway * strength * 0.48
+	return Vector2(clampf(kick.x + side, -0.084, 0.084), minf(kick.y + strength, 0.23))
+
+static func spread(weapon: int, aimed: bool, stance: int, speed: float, airborne: bool, kick: Vector2) -> float:
+	var result: float = ACCURACY[weapon] * (0.45 if aimed else 1.0)
+	result *= 0.73 if stance > 0 else 1.0
+	result += minf(speed * 0.0035, 0.027) + kick.length() * 0.11
+	if airborne:
+		result += 0.045
+	if weapon in SNIPERS and not aimed:
+		result += 0.045
+	return result
+
+static func spread_offset(radius: float, seed_value: int) -> Vector2:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	return Vector2.from_angle(rng.randf_range(0.0, TAU)) * sqrt(rng.randf()) * radius
+
+static func pellet_velocity(weapon: int, central: Vector3, shooter: int, command: int, index: int, shot_id: int) -> Vector3:
+	if weapon not in SHOTGUNS:
+		return central
+	var sequence := command if shooter > 0 and command > 0 else shot_id
+	var seed_value := hash(Vector3i(shooter, sequence, index))
+	var forward := central.normalized()
+	var reference := Vector3.RIGHT if absf(forward.y) > 0.95 else Vector3.UP
+	var right := forward.cross(reference).normalized()
+	var up := right.cross(forward).normalized()
+	var radius := 0.053 if weapon == NOVA else 0.112
+	var offset := spread_offset(radius, seed_value)
+	return (forward + right * offset.x + up * offset.y).normalized() * central.length()
+
+static func pellet_falloff(weapon: int, distance: float) -> float:
+	if weapon == NOVA:
+		return lerpf(1.0, 0.55, smoothstep(13.0, 45.0, distance))
+	return lerpf(1.0, 0.43, smoothstep(9.0, 32.0, distance))
+
+static func damage_falloff(weapon: int, distance: float) -> float:
+	if weapon in SNIPERS:
+		return 1.0
+	match weapon:
+		UMP: return lerpf(1.0, 0.52, smoothstep(15.0, 69.0, distance))
+		VSS: return lerpf(1.0, 0.59, smoothstep(28.0, 93.0, distance))
+		MG3: return lerpf(1.0, 0.68, smoothstep(42.0, 130.0, distance))
+	return lerpf(1.0, 0.65, smoothstep(22.0 if slot_for(weapon) == 1 else 40.0, 112.0, distance))
+
+static func tip(weapon: int) -> Vector3:
+	match weapon:
+		LAUNCHER: return Vector3(0, -0.02, -0.90)
+		NOVA, XM1014: return Vector3(0, 0.025, -0.74)
+		AWP, SSG: return Vector3(0, 0.04, -0.91)
+		M4: return Vector3(0, 0.024, -0.83)
+		VSS: return Vector3(0, 0.026, -0.72)
+		UMP: return Vector3(0, 0.028, -0.46)
+		MG3: return Vector3(0, 0.022, -0.83)
+		0: return Vector3(0, 0.017, -0.643)
+		_: return Vector3(0, 0.01, -0.22)

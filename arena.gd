@@ -1,0 +1,403 @@
+extends RefCounted
+
+const Layout = preload("res://construction_layout.gd")
+const Forest = preload("res://forest_layout.gd")
+const Equipment = preload("res://equipment.gd")
+const Hull = preload("res://map_hull.gd")
+const MAP_NAMES := ["Недострой", "Сосновый рубеж"]
+const LOBBY_PROTOCOL := 784
+const MAX_BOTS := 32
+const MAX_ACTORS := MAX_BOTS + 1
+const TICK := 1.0 / 60.0
+const ACTOR_RADIUS := 0.28
+const STEP_HEIGHT := 0.25
+const FLOOR_EPSILON := 0.027
+const GET_UP_TICKS := 72
+const DOWN_REST_TICKS := 60
+const DOWN_TORSO_HEIGHT := 0.35
+const DOWN_COLLISION_HEIGHT := DOWN_TORSO_HEIGHT * 2.0
+const SETTLE_START := 12
+const GET_UP_MOVE_TICKS := 27
+const SPRINT_RAISE_TICKS := 9
+const WALK_SPEED := 4.25
+const SPRINT_SPEED := 6.25
+const SIDE_SPRINT_SPEED := 5.2
+const GRENADE_RADIUS := 0.105
+const GRAVITY := 13.5
+const JUMP_SPEED := 5.65
+const RUN := 16
+const CROUCH := 32
+const PRONE := 64
+const JUMP := 128
+const FIRE := 256
+const RELOAD := 512
+const SIDEARM := 1024
+const GRENADE := 2048
+const AIM := 4096
+const LEAN_LEFT := 8192
+const LEAN_RIGHT := 16384
+const LAUNCHER := 32768
+const LIMIT := Layout.LIMIT
+const FLAGS := Layout.FLAGS
+const TUCK_LIFT := 0.41
+const TURRET_PIVOT := 1.23
+const LADDER_HANG := 0.44
+const LADDER_LANDING := 0.69
+const LADDER_SPEED := 1.9
+static var map_id := 0
+
+static func select_map(id: int) -> void:
+	map_id = id
+	if id == 1:
+		Forest.build()
+
+static func bounds() -> float:
+	return Forest.LIMIT if map_id == 1 else Layout.LIMIT
+
+static func flags() -> Array:
+	return Forest.FLAGS if map_id == 1 else Layout.FLAGS
+
+static func obstacles(from: Vector3, to: Vector3, margin: float = 0.32) -> Array:
+	return Forest.nearby(from, to, margin) if map_id == 1 else Layout.solids
+
+static func obstacle_hulls() -> Dictionary[AABB, Hull]:
+	return Forest.hulls if map_id == 1 else Layout.hulls
+
+static func eye(stance: int) -> float:
+	return [1.65, 1.04, 0.48][stance]
+
+static func actor_eye(actor: Dictionary) -> float:
+	var mount: int = actor.get("mount", 0)
+	return 1.13 if mount > 0 else (1.53 if mount < 0 else eye(actor.stance))
+
+static func direction(yaw: float, pitch: float) -> Vector3:
+	return Vector3(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
+
+static func ground(x: float, z: float) -> float:
+	return Forest.ground(x, z) if map_id == 1 else Layout.ground(x, z)
+
+static func over_box(point: Vector3, box: AABB, margin: float) -> bool:
+	return (point.x > box.position.x - margin and point.x < box.end.x + margin
+		and point.z > box.position.z - margin and point.z < box.end.z + margin)
+
+static func floor_height(point: Vector3, limit: float, margin: float = ACTOR_RADIUS) -> float:
+	var support := ground(point.x, point.z)
+	var hulls := obstacle_hulls()
+	for box: AABB in obstacles(point, point, margin):
+		if box.end.y <= support or box.position.y >= limit or not over_box(point, box, margin):
+			continue
+		var hull: Hull = hulls.get(box)
+		if hull != null:
+			var top := Vector3(point.x, box.end.y + 0.01, point.z)
+			var hit: Variant = hull.intersect(top, Vector3(point.x, support, point.z), 0.0, margin)
+			if hit != null and hit.y <= limit:
+				support = maxf(support, hit.y)
+		elif box.end.y <= limit:
+			support = box.end.y
+	return support
+
+static func grounded_at(point: Vector3, vertical: float) -> bool:
+	return vertical <= 0.04 and point.y <= floor_height(point, point.y + FLOOR_EPSILON) + FLOOR_EPSILON
+
+static func body_height(stance: int) -> float:
+	return [1.76, 1.17, 0.59][stance]
+
+static func body_blocked(point: Vector3, height: float, radius: float = ACTOR_RADIUS) -> bool:
+	var hulls := obstacle_hulls()
+	for box: AABB in obstacles(point, point, radius):
+		if (box.end.y > point.y + FLOOR_EPSILON and box.position.y < point.y + height - 0.015
+				and over_box(point, box, radius)):
+			var hull: Hull = hulls.get(box)
+			if hull == null or hull.intersect(point + Vector3.UP * FLOOR_EPSILON,
+					point + Vector3.UP * (height - 0.015), 0.0, radius) != null:
+				return true
+	return false
+
+static func horizontal_step(from: Vector3, candidate: Vector3, can_step: bool, height: float) -> Vector3:
+	if can_step:
+		var support := floor_height(candidate, from.y + STEP_HEIGHT + FLOOR_EPSILON)
+		if support <= from.y + STEP_HEIGHT + FLOOR_EPSILON:
+			candidate.y = maxf(from.y, support)
+	return from if body_blocked(candidate, height) else candidate
+
+static func ceiling_height(point: Vector3, before_top: float, after_top: float) -> float:
+	var ceiling := after_top
+	var hulls := obstacle_hulls()
+	for box: AABB in obstacles(point, point):
+		if box.end.y < before_top or box.position.y >= ceiling or not over_box(point, box, ACTOR_RADIUS):
+			continue
+		var hull: Hull = hulls.get(box)
+		if hull != null:
+			var underside := Vector3(point.x, box.position.y - 0.01, point.z)
+			var hit: Variant = hull.intersect(underside, Vector3(point.x, ceiling, point.z), 0.0, ACTOR_RADIUS)
+			if hit != null and hit.y >= before_top - FLOOR_EPSILON:
+				ceiling = minf(ceiling, hit.y)
+		elif box.position.y >= before_top - FLOOR_EPSILON:
+			ceiling = box.position.y
+	return ceiling
+
+static func knock_origin(point: Vector3, stance: int) -> Vector3:
+	var lift: float = [0.83, 0.34, 0.0][stance]
+	var top := point.y + DOWN_COLLISION_HEIGHT
+	var available := ceiling_height(point, top, top + lift) - top
+	return point + Vector3.UP * clampf(available, 0.0, lift)
+
+static func sight_position(state: Dictionary, yaw: float) -> Vector3:
+	if state.get("mount", 0) < 0:
+		return turret_eye(state.p, yaw, state.pitch)
+	var center: Vector3 = state.p + Vector3.UP * actor_eye(state)
+	return center + Vector3.RIGHT.rotated(Vector3.UP, yaw) * float(state.lean) * 0.43
+
+static func turret_eye(at: Vector3, yaw: float, pitch: float) -> Vector3:
+	var mount := Basis.from_euler(Vector3(pitch, yaw, 0))
+	return at + Vector3.UP * TURRET_PIVOT + mount * Vector3(0, 0.37, 0.29)
+
+static func turret_operator(at: Vector3, yaw: float) -> Vector3:
+	return at + Vector3.BACK.rotated(Vector3.UP, yaw) * 0.49
+
+static func weapon_rest(aimed: bool) -> Vector3:
+	return Vector3(0.0, -0.075, -0.39) if aimed else Vector3(0.21, -0.22, -0.39)
+
+static func world_hit(from: Vector3, to: Vector3, radius: float = 0.0) -> Vector3:
+	var closest := solid_hit(from, to, radius)
+	var steps := maxi(1, ceili(from.distance_to(closest) * 1.5))
+	var above := from
+	for index in range(1, steps + 1):
+		var point := from.lerp(closest, float(index) / steps)
+		if point.y <= ground(point.x, point.z) + radius:
+			for iteration in range(5):
+				var midpoint := above.lerp(point, 0.5)
+				if midpoint.y > ground(midpoint.x, midpoint.z) + radius:
+					above = midpoint
+				else:
+					point = midpoint
+			return point
+		above = point
+	return closest
+
+static func solid_hit(from: Vector3, to: Vector3, radius: float = 0.0) -> Vector3:
+	var closest := to
+	var hulls := obstacle_hulls()
+	for box: AABB in obstacles(from, to, radius):
+		var shape := box.grow(radius) if radius > 0 else box
+		var hit: Variant = shape.intersects_segment(from, closest)
+		if hit != null:
+			var hull: Hull = hulls.get(box)
+			if hull != null:
+				hit = hull.intersect(from, closest, radius)
+		if hit != null:
+			closest = hit
+	return closest
+
+static func surface_normal(at: Vector3, travel: Vector3, radius: float = 0.0) -> Vector3:
+	var best := -travel.normalized()
+	var nearest := 0.035
+	var hulls := obstacle_hulls()
+	for solid: AABB in obstacles(at, at, radius + 0.035):
+		var box := solid.grow(radius) if radius > 0 else solid
+		if not box.grow(0.035).has_point(at):
+			continue
+		var hull: Hull = hulls.get(solid)
+		if hull != null:
+			var face := hull.contact_plane(at, radius)
+			if absf(face.d) < nearest and face.normal.dot(travel) < 0.0:
+				nearest = absf(face.d)
+				best = face.normal
+			continue
+		for axis in range(3):
+			for sign_axis in [-1, 1]:
+				var edge: float = box.position[axis] if sign_axis < 0 else box.end[axis]
+				var distance: float = absf(at[axis] - edge)
+				if distance < nearest and travel[axis] * sign_axis < 0.0:
+					nearest = distance
+					best = Vector3.ZERO
+					best[axis] = sign_axis
+	if absf(at.y - ground(at.x, at.z) - radius) < nearest:
+		best = Vector3(ground(at.x - 0.12, at.z) - ground(at.x + 0.12, at.z), 0.24,
+			ground(at.x, at.z - 0.12) - ground(at.x, at.z + 0.12)).normalized()
+	return best
+
+static func move(state: Dictionary, keys: int, yaw: float) -> void:
+	var p: Vector3 = state.p
+	var knocked: bool = state.down > 0
+	var recovering: bool = state.recover > 0
+	if not knocked and not recovering and move_ladder(state, keys, yaw):
+		return
+	state.ladder = 0
+	var grounded := grounded_at(p, state.v)
+	var stance := 0
+	if keys & CROUCH:
+		stance = 1
+	elif keys & PRONE:
+		stance = 2
+	if knocked:
+		keys = 0
+		stance = 2
+	elif recovering:
+		state.recover -= 1
+		keys = keys & 15 if state.recover < GET_UP_MOVE_TICKS else 0
+		stance = 2 if state.recover > GET_UP_TICKS * 0.55 else 1
+	var jumping := grounded and not knocked and not recovering and stance != 2 and bool(keys & JUMP)
+	var tucked: bool = state.get("air_tuck", false)
+	if knocked or recovering or grounded:
+		tucked = false
+	if not knocked and not recovering:
+		if stance == 1 and not tucked and (jumping or not grounded):
+			var top := p.y + body_height(1)
+			var lift := ceiling_height(p, top, top + TUCK_LIFT) - top
+			if lift >= TUCK_LIFT - FLOOR_EPSILON and not body_blocked(p + Vector3.UP * lift, body_height(1)):
+				p.y += lift
+				tucked = true
+		elif stance == 0 and tucked:
+			var extended := p - Vector3.UP * TUCK_LIFT
+			var support := floor_height(p, p.y + FLOOR_EPSILON)
+			extended.y = maxf(extended.y, support)
+			if body_blocked(extended, body_height(0)):
+				stance = 1
+			else:
+				p = extended
+				tucked = false
+	if stance < state.stance and body_blocked(p, body_height(stance)):
+		stance = state.stance
+	state.stance = stance
+
+	var axes := Vector2(float(bool(keys & 8)) - float(bool(keys & 4)),
+		float(bool(keys & 2)) - float(bool(keys & 1)))
+	var direction_3d := Vector3(axes.x, 0, axes.y).normalized().rotated(Vector3.UP, yaw)
+	state.sprint = (stance == 0 and bool(keys & RUN) and axes.y <= 0.0 and axes != Vector2.ZERO
+		and (keys & GRENADE) == 0
+		and ((keys & (FIRE | AIM)) == 0 or bool(state.reload) or bool(keys & RELOAD)))
+	state.raise_ticks = SPRINT_RAISE_TICKS if state.sprint else maxi(0, state.raise_ticks - 1)
+	var speed: float = [WALK_SPEED, 2.45, 1.15][stance]
+	if tucked:
+		speed = WALK_SPEED
+	if state.sprint:
+		speed = SPRINT_SPEED if axes.y < 0.0 else SIDE_SPRINT_SPEED
+	speed *= Equipment.movement_scale(state.weapon)
+	if recovering:
+		speed = lerpf(0.35, 1.65, 1.0 - clampf(float(state.recover) / GET_UP_MOVE_TICKS, 0.0, 1.0))
+
+	var drift: Vector2 = state.drift
+	var vertical: float = state.v
+	var requested := Vector2(direction_3d.x, direction_3d.z) * speed
+	var planar: Vector2 = state.planar
+	planar = requested if grounded or jumping or knocked else planar.lerp(requested, 0.58)
+	if jumping:
+		vertical = JUMP_SPEED
+	drift = drift.move_toward(Vector2.ZERO, (10.4 if grounded else 1.85) * TICK)
+	var next_v := vertical - GRAVITY * TICK
+	var can_step := grounded and not jumping
+	var height := DOWN_COLLISION_HEIGHT if knocked else body_height(stance)
+	var border := bounds()
+	var requested_x := clampf(p.x + (planar.x + drift.x) * TICK, -border, border)
+	var next := horizontal_step(p, Vector3(requested_x, p.y, p.z), can_step, height)
+	if not is_equal_approx(requested_x, next.x):
+		planar.x = 0.0
+		drift.x = 0.0
+	var requested_z := clampf(p.z + (planar.y + drift.y) * TICK, -border, border)
+	next = horizontal_step(next, Vector3(next.x, next.y, requested_z), can_step, height)
+	if not is_equal_approx(requested_z, next.z):
+		planar.y = 0.0
+		drift.y = 0.0
+	var floor_y := floor_height(next, next.y + FLOOR_EPSILON)
+	var proposed_y := next.y + (vertical + next_v) * 0.5 * TICK
+	var on_floor := false
+	if proposed_y > next.y:
+		var ceiling := ceiling_height(next, next.y + height, proposed_y + height)
+		if ceiling < proposed_y + height:
+			proposed_y = maxf(next.y, ceiling - height)
+			next_v = 0.0
+	elif (can_step and next.y - floor_y <= STEP_HEIGHT) or proposed_y <= floor_y + FLOOR_EPSILON:
+		proposed_y = floor_y
+		next_v = 0.0
+		on_floor = true
+	next.y = proposed_y
+	state.p = next
+	state.planar = planar
+	state.drift = drift
+	state.v = next_v
+	state.air_tuck = tucked and not on_floor
+	if knocked:
+		var travel := Vector2(next.x - p.x, next.z - p.z).length_squared()
+		update_rest(state, on_floor, travel / (TICK * TICK))
+	var desired := float(bool(keys & LEAN_RIGHT)) - float(bool(keys & LEAN_LEFT))
+	if stance == 2:
+		desired = 0.0
+	var center := next + Vector3.UP * eye(stance)
+	var lean_probe := center + Vector3.RIGHT.rotated(Vector3.UP, yaw) * desired * 0.50
+	if desired != 0.0 and not world_hit(center, lean_probe).is_equal_approx(lean_probe):
+		state.lean = 0.0
+	else:
+		state.lean = move_toward(state.lean, desired, TICK * 8.0)
+
+static func ladder_at(position: Vector3, top: bool) -> int:
+	if map_id != 1:
+		return 0
+	for index in range(Forest.ladders.size()):
+		var ladder: Array = Forest.ladders[index]
+		var center: Vector3 = ladder[1] - Vector3.BACK * LADDER_LANDING if top else ladder[0] + Vector3.BACK * LADDER_HANG
+		if absf(position.x - center.x) <= 0.46 and absf(position.y - center.y) <= 0.42 \
+				and absf(position.z - center.z) <= (0.32 if top else 0.53):
+			return index + 1
+	return 0
+
+static func move_ladder(state: Dictionary, keys: int, yaw: float) -> bool:
+	if map_id != 1:
+		return false
+	var at: Vector3 = state.p
+	var id: int = state.get("ladder", 0)
+	if keys & JUMP and id > 0:
+		state.ladder = 0
+		state.v = 1.55
+		state.drift = Vector2(0, 3.35)
+		return false
+	if id == 0:
+		if keys & (JUMP | CROUCH | PRONE) or absf(wrapf(yaw, -PI, PI)) > 0.92:
+			return false
+		if keys & 1:
+			id = ladder_at(at, false)
+		elif keys & 2:
+			id = ladder_at(at, true)
+		if id == 0:
+			return false
+	var ladder: Array = Forest.ladders[id - 1]
+	var base: Vector3 = ladder[0]
+	var top: Vector3 = ladder[1]
+	var height := top.y - base.y
+	var hang := top.z + LADDER_HANG
+	var transfer := LADDER_HANG + LADDER_LANDING
+	var progress := clampf(at.y - base.y, 0.0, height)
+	if at.y >= top.y - 0.011 and at.z < hang:
+		progress = height + clampf(hang - at.z, 0.0, transfer)
+	var drive := float(bool(keys & 1)) - float(bool(keys & 2))
+	progress = clampf(progress + drive * LADDER_SPEED * TICK, 0.0, height + transfer)
+	var target_y := base.y + minf(progress, height)
+	var target_z := hang - maxf(0.0, progress - height)
+	var next := Vector3(move_toward(at.x, top.x, 5.2 * TICK), target_y, move_toward(at.z, target_z, 5.2 * TICK))
+	# Finish centering before a full vertical step at the foot.
+	if progress < 0.32 and absf(next.z - hang) > 0.16:
+		next.y = move_toward(at.y, base.y, LADDER_SPEED * TICK)
+	var done := (progress <= 0.0 and drive < 0.0) or (progress >= height + transfer and drive > 0.0)
+	if done and progress <= 0.0:
+		next.y = ground(next.x, next.z)
+	state.ladder = 0 if done else id
+	state.p = next
+	state.v = 0.0 if done else (next.y - at.y) / TICK
+	state.drift = Vector2.ZERO
+	state.planar = Vector2.ZERO
+	state.air_tuck = false
+	state.stance = 0
+	state.lean = 0.0
+	state.sprint = false
+	state.raise_ticks = SPRINT_RAISE_TICKS
+	return true
+
+static func update_rest(state: Dictionary, grounded: bool, planar_speed_squared: float) -> void:
+	state.down = maxi(1, state.down - 1)
+	if grounded and planar_speed_squared < 0.035:
+		state.quiet_ticks = mini(DOWN_REST_TICKS, state.quiet_ticks + 1)
+	else:
+		state.quiet_ticks = 0
+	if state.down == 1 and state.quiet_ticks >= DOWN_REST_TICKS:
+		state.down = 0
+		state.recover = GET_UP_TICKS
