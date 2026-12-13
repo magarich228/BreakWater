@@ -24,6 +24,8 @@ const TEAM_COLORS := [Color("#08a9ff"), Color("#ff3653")]
 const NEUTRAL := Color("#d0cdac")
 const INK := Color("#101d24")
 const TEXT := Color("#e7eeec")
+const DEFAULT_SERVER_HOST := "cheerleader-tobacco.tun.ply.gg"
+const DEFAULT_SERVER_PORT := 45229
 const RAGDOLL_SEGMENTS := [
 	["Torso", "", Vector3(0, 0.23, 0), Vector3(0.39, 0.48, 0.26), 5.2, 0.0, 0.0],
 	["Head", "Torso", Vector3(0, 0.16, 0), Vector3(0.25, 0.30, 0.25), 0.9, 36.0, 31.0],
@@ -444,12 +446,12 @@ func make_interface() -> void:
 	title.add_theme_font_size_override("font_size", 41)
 	lobby.add_child(title)
 	lobby.add_child(label("Сервер"))
-	address.text = "127.0.0.1"
+	address.text = DEFAULT_SERVER_HOST
 	address.placeholder_text = "IP или имя сервера"
 	lobby.add_child(address)
 	port.min_value = 1024
 	port.max_value = 65535
-	port.value = 28740
+	port.value = DEFAULT_SERVER_PORT
 	lobby.add_child(port)
 	connect_button.text = "Подключиться"
 	lobby.add_child(connect_button)
