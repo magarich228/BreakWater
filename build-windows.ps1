@@ -5,10 +5,17 @@ param(
 
     [string]$GodotDirectory = 'A:\Godot\Godot_v4.8-stable',
 
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'dist')
+    [string]$OutputDirectory,
+
+    [string]$SigningDirectory,
+
+    [ValidateRange(0, 9223372036854775807)]
+    [long]$ReleaseVersion = 0
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot 'dist' }
+if (-not $SigningDirectory) { $SigningDirectory = Join-Path $PSScriptRoot 'dist/update-signing' }
 $engineName = 'Godot_v4.8-stable_win64.exe'
 $consoleName = 'Godot_v4.8-stable_win64_console.exe'
 $engine = Join-Path $GodotDirectory $engineName
@@ -20,11 +27,16 @@ foreach ($binary in @($engine, $console)) {
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+. (Join-Path $PSScriptRoot 'tools/windows-release.ps1')
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+New-Item -ItemType Directory -Force -Path $SigningDirectory | Out-Null
+$signing = (Resolve-Path -LiteralPath $SigningDirectory).Path
 $output = (Resolve-Path -LiteralPath $OutputDirectory).Path
 $stage = Join-Path $output ('breakwater-build-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
+$releaseLock = $null
 try {
+    $releaseLock = [IO.File]::Open((Join-Path $signing 'build.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]::None)
     $noticePath = Join-Path $stage 'GODOT-LICENSES.txt'
     $noticeScript = Join-Path $stage 'engine-licenses.gd'
     $licenseProject = Join-Path $stage 'license-project'
@@ -58,34 +70,51 @@ func _initialize() -> void:
         throw 'Godot did not generate the license notices.'
     }
 
+    $clientProject = Join-Path $stage 'client-project'
+    Copy-BreakwaterProject $PSScriptRoot $clientProject 'client'
+    $statePath = Join-Path $signing 'release.json'
+    if ((Test-Path -LiteralPath $statePath -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $signing 'publisher-private.pem') -PathType Leaf)) {
+        throw 'The signing key for existing client releases is missing.'
+    }
+    $release = Get-BreakwaterRelease -Project $clientProject -StateFile $statePath -Requested $ReleaseVersion
+    Set-Content -LiteralPath (Join-Path $clientProject 'release.version') -Value $release.version -Encoding Ascii
+    $metadata = Join-Path $stage 'update-release'
+    New-Item -ItemType Directory -Path $metadata | Out-Null
+    $payload = Join-Path $metadata 'client.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($clientProject, $payload, [IO.Compression.CompressionLevel]::Optimal, $false)
+    & $console --headless --quiet --path $PSScriptRoot --script (Join-Path $PSScriptRoot 'tools/sign-client-update.gd') --log-file (Join-Path $stage 'sign.log') -- $signing $payload $metadata $release.version
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $metadata 'manifest.sig') -PathType Leaf)) {
+        throw 'Could not sign the Windows client release.'
+    }
+    $newState = Join-Path $signing ('release-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    $release | ConvertTo-Json -Compress | Set-Content -LiteralPath $newState -Encoding Ascii
+    if ([IO.File]::Exists($statePath)) { [IO.File]::Replace($newState, $statePath, [NullString]::Value) }
+    else { [IO.File]::Move($newState, $statePath) }
+
     $targets = if ($Target -eq 'Both') { @('Client', 'Server') } else { @($Target) }
     foreach ($package in $targets) {
         $bundle = Join-Path $stage "Breakwater-$package"
         $project = Join-Path $bundle 'game'
         $runtime = Join-Path $bundle 'engine'
-        New-Item -ItemType Directory -Path $project, $runtime | Out-Null
-        $projectFiles = @('project.godot', 'main.tscn', 'README.md')
-        foreach ($file in $projectFiles) {
-            Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $project
-        }
-        $source = Join-Path $project 'src'
-        New-Item -ItemType Directory -Path $source | Out-Null
-        foreach ($part in @('shared', $package.ToLowerInvariant())) {
-            Copy-Item -LiteralPath (Join-Path $PSScriptRoot "src/$part") -Destination $source -Recurse
-        }
+        New-Item -ItemType Directory -Path $runtime | Out-Null
         Copy-Item -LiteralPath $noticePath -Destination $bundle
         if ($package -eq 'Client') {
-            $audio = Join-Path $project 'audio'
-            New-Item -ItemType Directory -Path $audio | Out-Null
-            Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'audio') -File |
-                Where-Object Extension -In '.wav', '.md' |
-                Copy-Item -Destination $audio
+            Copy-Item -LiteralPath $clientProject -Destination $project -Recurse
             Copy-Item -LiteralPath $engine -Destination (Join-Path $runtime 'Godot.exe')
+            Copy-Item -LiteralPath (Join-Path $metadata 'update-public.pem'),
+                (Join-Path $PSScriptRoot 'tools/client-update.ps1'),
+                (Join-Path $PSScriptRoot 'tools/verify-client-update.gd'),
+                (Join-Path $PSScriptRoot 'src/shared/update_manifest.gd') -Destination $runtime
+            Set-Content -LiteralPath (Join-Path $runtime 'project.godot') -Value 'config_version=5' -Encoding Ascii
             @'
 @echo off
-start "" "%~dp0engine\Godot.exe" --path "%~dp0game\."
+start "" "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0engine\client-update.ps1"
 '@ | Set-Content -LiteralPath (Join-Path $bundle 'Play.cmd') -Encoding Ascii
         } else {
+            Copy-BreakwaterProject $PSScriptRoot $project 'server'
+            $updates = Join-Path $bundle 'updates'
+            New-Item -ItemType Directory -Path $updates | Out-Null
+            Copy-Item -LiteralPath $payload, (Join-Path $metadata 'manifest.bin'), (Join-Path $metadata 'manifest.sig') -Destination $updates
             Copy-Item -LiteralPath $engine, $console -Destination $runtime
             @'
 @echo off
@@ -107,6 +136,7 @@ if not defined PORT set "PORT=28740"
         Write-Output $archive
     }
 } finally {
+    if ($null -ne $releaseLock) { $releaseLock.Dispose() }
     $stagePath = (Resolve-Path -LiteralPath $stage).Path
     if ((Split-Path -Parent $stagePath) -eq $output -and
         (Split-Path -Leaf $stagePath) -match '^breakwater-build-[0-9a-f]{32}$') {

@@ -4,6 +4,7 @@ const Arena = preload("res://src/shared/arena.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const Presentation = preload("res://src/client/presentation.gd")
+const UpdateClient = preload("res://src/client/update_client.gd")
 const CLIENT_HISTORY := 120
 const LOOK_SENSITIVITY := 0.0039
 const ADS_SENSITIVITY := 0.00325
@@ -12,6 +13,9 @@ var connected := false
 var room_code := ""
 var generation := 0
 var view: Node3D
+var updates := UpdateClient.new()
+var server_address := ""
+var server_port := 0
 
 var command_id := 0
 var acknowledged_command := 0
@@ -54,28 +58,55 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_lost)
 	view = Presentation.new()
 	add_child(view)
+	updates.name = "Updates"
+	add_child(updates)
+	updates.progress_changed.connect(func(message: String) -> void: view.set_status(message, false, true))
+	updates.check_finished.connect(finish_connection)
+	var reconnect := updates.reconnect_after_update()
+	if not reconnect.is_empty():
+		server_address = str(reconnect.get("address", ""))
+		server_port = int(reconnect.get("port", 0))
+		if not server_address.is_empty() and server_port >= 1024 and server_port <= 65535:
+			view.address.text = server_address
+			view.port.value = server_port
+			view.set_status("Переподключение после обновления…", false, true)
+			connect_to_server.call_deferred(server_address, server_port)
+	else:
+		var error := updates.launch_message()
+		if not error.is_empty():
+			view.set_status(error, false)
 
 func _physics_process(_delta: float) -> void:
 	if connected and not room_code.is_empty() and not local.is_empty() and not finished:
 		predict()
 
 func connect_to_server(address: String, port: int) -> void:
+	updates.cancel()
+	connected = false
+	server_address = address
+	server_port = port
 	if multiplayer.has_multiplayer_peer():
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 	var peer := ENetMultiplayerPeer.new()
-	var result := peer.create_client(address, port, 3)
+	var result := peer.create_client(address, port, UpdateClient.NETWORK_CHANNELS)
 	if result == OK:
 		multiplayer.multiplayer_peer = peer
 	else:
 		view.set_status(error_string(result), false)
 
 func _connected() -> void:
+	updates.check_server(server_address, server_port)
+
+func finish_connection(message: String) -> void:
+	if not multiplayer.has_multiplayer_peer() or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return
 	connected = true
-	view.set_status("Подключено к серверу", true)
+	view.set_status(message, true)
 	directory_request.rpc_id(1)
 
 func _lost() -> void:
+	updates.cancel()
 	connected = false
 	multiplayer.multiplayer_peer = null
 	reset_match()

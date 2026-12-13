@@ -833,11 +833,11 @@ func panel_style() -> StyleBoxFlat:
 	style.content_margin_right = 25
 	return style
 
-func set_status(message: String, online: bool) -> void:
+func set_status(message: String, online: bool, busy: bool = false) -> void:
 	status.text = message
 	create_button.disabled = not online
 	join_button.disabled = not online
-	connect_button.disabled = online
+	connect_button.disabled = online or busy
 
 func connect_clicked() -> void:
 	if address.text.strip_edges().is_empty():

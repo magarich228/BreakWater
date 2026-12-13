@@ -3,6 +3,7 @@ extends "res://src/shared/net_endpoint.gd"
 const Arena = preload("res://src/shared/arena.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const MatchRoom = preload("res://src/server/match_room.gd")
+const UpdateServer = preload("res://src/server/update_server.gd")
 const PORT := 28740
 const MAX_ROOMS := 8
 
@@ -24,12 +25,15 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	var peer := ENetMultiplayerPeer.new()
-	var result := peer.create_server(port, 48, 3)
+	var result := peer.create_server(port, 48, UpdateServer.NETWORK_CHANNELS)
 	if result != OK:
 		push_error("ENet server failed on port %d: %s" % [port, error_string(result)])
 		get_tree().quit(1)
 		return
 	multiplayer.multiplayer_peer = peer
+	var updates := UpdateServer.new()
+	updates.name = "Updates"
+	add_child(updates)
 	print("Breakwater server listening on UDP %d" % port)
 
 func _peer_left(id: int) -> void:
