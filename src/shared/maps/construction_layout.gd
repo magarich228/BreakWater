@@ -4,6 +4,7 @@ const Hull = preload("res://src/shared/maps/map_hull.gd")
 const StairGeometry = preload("res://src/shared/maps/stair_geometry.gd")
 const LIMIT := 32.0
 const TERRAIN_STRIDE := 1
+const SPAWN_LANES := [0.0, -0.75, 0.75, -4.4, 4.4, -5.1, 5.1, -5.8, 5.8]
 const FOOTPRINT := Vector3(1.63, 1.0, 1.74)
 const FLAGS := [Vector3(-5.3, 6, 2.6), Vector3(2.6, 0, -1.6), Vector3(2.9, 3, -1.2)]
 const FLAG_SPAWNS := [
@@ -147,7 +148,11 @@ static func make_walls() -> Array[AABB]:
 	result.append_array(PARTITIONS)
 	for side in [-1, 1]:
 		var z := 25.0 if side > 0 else -25.5
-		result.append(AABB(Vector3(-8.2, -0.1, z), Vector3(16.4, 2.9, 0.50)))
+		for span: Vector2 in [Vector2(-8.2, -6.8), Vector2(-3.35, -1.95), Vector2(1.95, 3.35), Vector2(6.8, 8.2)]:
+			result.append(AABB(Vector3(span.x, -0.1, z), Vector3(span.y - span.x, 2.9, 0.50)))
+		for x in [-5.0, 0.0, 5.0]:
+			# The offset barriers screen the exits, with space to go around either side.
+			result.append(AABB(Vector3(x - 1.65, -0.1, z - side * 4.8), Vector3(3.3, 2.25, 0.44)))
 		result.append(AABB(Vector3(-8.2, 2.8, z), Vector3(16.4, 0.26, 6.0 if side > 0 else 0.5)))
 		if side < 0:
 			result.append(AABB(Vector3(-8.2, 2.8, -31), Vector3(16.4, 0.26, 5.55)))

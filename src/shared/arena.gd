@@ -5,9 +5,11 @@ const Forest = preload("res://src/shared/maps/forest_layout.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const Hull = preload("res://src/shared/maps/map_hull.gd")
 const MAP_NAMES := ["Недострой", "Сосновый рубеж"]
-const LOBBY_PROTOCOL := 792
+const LOBBY_PROTOCOL := 800
 const MAX_ACTORS := 32
 const MAX_BOTS := MAX_ACTORS - 1
+const SPAWN_AUTO := -2
+const SPAWN_BASE := -1
 const TICK := 1.0 / 60.0
 const ACTOR_RADIUS := 0.28
 const STEP_HEIGHT := 0.25
@@ -45,11 +47,15 @@ const LADDER_HANG := 0.44
 const LADDER_LANDING := 0.69
 const LADDER_SPEED := 1.9
 static var map_id := 0
+static var construction_cells: Dictionary = {}
 
 static func select_map(id: int) -> void:
 	map_id = id
 	if id == 1:
 		Forest.build()
+	elif construction_cells.is_empty():
+		for box: AABB in Layout.solids:
+			Forest.index_box(construction_cells, box)
 
 static func bounds() -> float:
 	return Forest.LIMIT if map_id == 1 else Layout.LIMIT
@@ -57,8 +63,13 @@ static func bounds() -> float:
 static func flags() -> Array:
 	return Forest.FLAGS if map_id == 1 else Layout.FLAGS
 
+static func base_spawn(team: int) -> Vector3:
+	if map_id == 1:
+		return Forest.SPAWNS[team]
+	return Vector3(0, 0, 27.1 if team == 0 else -27.6)
+
 static func obstacles(from: Vector3, to: Vector3, margin: float = 0.32) -> Array:
-	return Forest.nearby(from, to, margin) if map_id == 1 else Layout.solids
+	return Forest.nearby(from, to, margin) if map_id == 1 else Forest.boxes_between(construction_cells, from, to, margin)
 
 static func obstacle_hulls() -> Dictionary[AABB, Hull]:
 	return Forest.hulls if map_id == 1 else Layout.hulls

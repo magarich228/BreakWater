@@ -33,10 +33,10 @@ func _on_receive_rooms(_listings: Array) -> void:
 	pass
 
 @rpc("any_peer", "call_remote", "reliable", 0)
-func deploy_request(token: int, life: int, kit: Array, team: int = -1) -> void:
-	_on_deploy_request(token, life, kit, team)
+func deploy_request(token: int, life: int, kit: Array, team: int, spawn_choice: int) -> void:
+	_on_deploy_request(token, life, kit, team, spawn_choice)
 
-func _on_deploy_request(_token: int, _life: int, _kit: Array, _team: int = -1) -> void:
+func _on_deploy_request(_token: int, _life: int, _kit: Array, _team: int, _spawn_choice: int) -> void:
 	pass
 
 @rpc("any_peer", "call_remote", "reliable", 0)

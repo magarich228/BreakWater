@@ -81,7 +81,7 @@ func join(peer: int) -> void:
 	actors[peer] = actor
 	fill_bots()
 
-func deploy(peer: int, life: int, loadout: Array, requested_team: int = -1) -> void:
+func deploy(peer: int, life: int, loadout: Array, requested_team: int = -1, spawn_choice: int = Arena.SPAWN_AUTO) -> void:
 	Arena.select_map(map_id)
 	var actor: Dictionary = actors.get(peer, {})
 	if (winner >= 0 or actor.is_empty() or actor.hp > 0 or actor.life != life
@@ -89,7 +89,7 @@ func deploy(peer: int, life: int, loadout: Array, requested_team: int = -1) -> v
 		return
 	actor.loadout = loadout.duplicate()
 	var team: int = actor.team if requested_team < 0 else requested_team
-	actors[peer] = spawn(peer, team, actor)
+	actors[peer] = spawn(peer, team, actor, spawn_choice)
 	if team != actor.team:
 		fill_bots()
 
@@ -150,8 +150,8 @@ func remove_bot(id: int) -> void:
 	dismount(id, actors[id], false)
 	actors.erase(id)
 
-func spawn(id: int, team: int, old: Dictionary = {}) -> Dictionary:
-	var base := spawn_position(id, team)
+func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.SPAWN_AUTO) -> Dictionary:
+	var base := spawn_position(id, team, spawn_choice)
 	if old.is_empty():
 		next_callsign += 1
 	var kit: Array = old.get("loadout", Equipment.DEFAULT)
@@ -210,24 +210,38 @@ func spawn(id: int, team: int, old: Dictionary = {}) -> Dictionary:
 		drive_avoid_until = 0,
 	}
 
-func spawn_position(id: int, team: int) -> Vector3:
-	var pool: Array[Vector3] = []
+func spawn_position(id: int, team: int, spawn_choice: int = Arena.SPAWN_AUTO) -> Vector3:
+	var home: Array[Vector3] = []
 	for index in range(9):
 		var lane := posmod(id + index, 9) - 4
-		if map_id == 1:
-			pool.append(Forest.SPAWNS[team] + Vector3(0, 0, lane * 1.42))
-		else:
-			pool.append(Vector3(lane * 1.52, 0, 27.1 if team == 0 else -27.6))
-	var best := pool[0]
-	var base_count := pool.size()
-	var flag_points := Arena.flags()
-	for index in range(flag_points.size()):
+		var offset := Vector3(0, 0, lane * 1.42) if map_id == 1 else Vector3(Layout.SPAWN_LANES[lane + 4], 0, 0)
+		home.append(Arena.base_spawn(team) + offset)
+	if spawn_choice != Arena.SPAWN_AUTO:
+		if spawn_choice >= 0 and spawn_choice < owners.size() and owners[spawn_choice] == team:
+			var requested := best_spawn(flag_spawn_points(spawn_choice), team)
+			if requested.is_finite():
+				return requested
+		var fallback := best_spawn(home, team)
+		return fallback if fallback.is_finite() else home[0]
+	var pool := home.duplicate()
+	for index in range(owners.size()):
 		if owners[index] == team:
-			if map_id == 1:
-				for offset: Vector3 in Forest.RESPAWN_OFFSETS[index]:
-					pool.append(Vector3(flag_points[index]) + offset)
-			else:
-				pool.append_array(Layout.FLAG_SPAWNS[index])
+			pool.append_array(flag_spawn_points(index))
+	var best := best_spawn(pool, team, home.size())
+	return best if best.is_finite() else home[0]
+
+func flag_spawn_points(index: int) -> Array[Vector3]:
+	var result: Array[Vector3] = []
+	if map_id == 1:
+		var flag: Vector3 = Forest.FLAGS[index]
+		for offset: Vector3 in Forest.RESPAWN_OFFSETS[index]:
+			result.append(flag + offset)
+	else:
+		result.assign(Layout.FLAG_SPAWNS[index])
+	return result
+
+func best_spawn(pool: Array[Vector3], team: int, base_count: int = 0) -> Vector3:
+	var best := Vector3.INF
 	var best_score := -INF
 	for index in range(pool.size()):
 		var point := pool[index]
@@ -259,9 +273,21 @@ func enqueue(peer: int, packet: PackedByteArray) -> void:
 		return
 	var actor: Dictionary = actors[peer]
 	var inbox: Dictionary = actor.inbox
+	var latest := packet.decode_u32(packet.size() - 10)
+	if latest <= actor.ack:
+		return
+	var oldest := latest - int(packet.size() / 10.0) + 1
+	for offset in range(0, packet.size(), 10):
+		if packet.decode_u32(offset) != oldest + int(offset / 10.0):
+			return
+	# After a slow room tick, discard stale input instead of locking out the new sequence.
+	if latest - actor.ack > 12:
+		for id: int in inbox.keys():
+			if id < latest - 7:
+				inbox.erase(id)
 	for offset in range(0, packet.size(), 10):
 		var seq := packet.decode_u32(offset)
-		if seq <= actor.ack or seq > actor.ack + 120 or inbox.has(seq):
+		if seq <= actor.ack or inbox.has(seq):
 			continue
 		var keys := packet.decode_u16(offset + 4)
 		var yaw := packet.decode_s16(offset + 6) * PI / 32767.0

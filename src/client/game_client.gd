@@ -14,6 +14,7 @@ var generation := 0
 var view: Node3D
 
 var command_id := 0
+var acknowledged_command := 0
 var sent := 0
 var pending: Array = []
 var frames: Array = []
@@ -275,6 +276,7 @@ func _on_elimination(token: int, entry: Array) -> void:
 		view.show_elimination(entry, multiplayer.get_unique_id())
 
 func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
+	acknowledged_command = ack
 	var fresh: bool = local.is_empty() or local.life != authority.life
 	var old_position: Vector3 = authority.p if fresh else local.p
 	var old_quad := local_quad
@@ -323,6 +325,7 @@ func reset_match() -> void:
 	room_code = ""
 	generation = 0
 	command_id = 0
+	acknowledged_command = 0
 	sent = 0
 	last_shot = 0
 	grenade_pressed = false
@@ -374,11 +377,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		view.toggle_pause()
 		return
 	if local.hp <= 0:
-		if not finished and not view.pause_panel.visible and local.get("respawn_left", 1) == 0 \
-				and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			loadout = view.selected_loadout()
-			block_fire_until_release = true
-			deploy_request.rpc_id(1, generation, local.life, loadout, view.selected_team())
+		if not view.tactical_open and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			request_deploy()
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
@@ -404,6 +404,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_CTRL, KEY_C: prone = false
 			KEY_G: grenade_pressed = true
 			KEY_F: interact_request.rpc_id(1, generation, Vector2(yaw, pitch))
+
+func request_deploy() -> void:
+	if not connected or room_code.is_empty() or local.is_empty() or local.hp > 0 or finished:
+		return
+	if view.pause_panel.visible or local.get("respawn_left", 1) > 0:
+		return
+	loadout = view.selected_loadout()
+	block_fire_until_release = true
+	deploy_request.rpc_id(1, generation, local.life, loadout, view.selected_team(), view.selected_spawn())
 
 func predict() -> void:
 	Arena.select_map(map_id)
@@ -448,7 +457,9 @@ func predict() -> void:
 	if weapon not in Equipment.TOOLS and firing and (weapon in Equipment.AUTOMATIC or not trigger_held) and command_id >= next_feedback \
 			and not was_incapacitated and local.raise_ticks == 0 and local.equip_remaining <= 0 \
 			and local.weapon == weapon and local.hp > 0 and local.down == 0 and local.recover == 0 and local.ladder == 0 \
-			and local.ammo > 0 and (tube or (not local.reload and (keys & Arena.RELOAD) == 0)):
+			and command_id - acknowledged_command <= 20 \
+			and local.ammo > maxi(0, predicted_shot_count - int(local.shots_fired)) \
+			and (tube or (not local.reload and (keys & Arena.RELOAD) == 0)):
 		if ((local.mount <= 0 or local.seat == 1) and not (keys & Arena.GRENADE)
 				and not view.throw_gestures.has(multiplayer.get_unique_id())):
 			var spread := Equipment.spread(weapon, bool(keys & Arena.AIM), local.stance, local.planar.length(),

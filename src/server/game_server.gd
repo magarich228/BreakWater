@@ -144,11 +144,11 @@ func make_code() -> String:
 			return code
 	return ""
 
-func _on_deploy_request(token: int, life: int, kit: Array, team: int = -1) -> void:
+func _on_deploy_request(token: int, life: int, kit: Array, team: int, spawn_choice: int) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	var entry: Array = membership.get(sender, [])
 	if not entry.is_empty() and entry[1] == token:
-		rooms[entry[0]].deploy(sender, life, kit, team)
+		rooms[entry[0]].deploy(sender, life, kit, team, spawn_choice)
 
 func _on_interact_request(token: int, look: Vector2) -> void:
 	if not look.is_finite() or absf(look.x) > PI + 0.001 or absf(look.y) > 1.46:

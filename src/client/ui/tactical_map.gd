@@ -1,5 +1,7 @@
 extends Control
 
+signal spawn_chosen(point: int)
+
 const Arena = preload("res://src/shared/arena.gd")
 const PIXELS := 256
 const BLUE := Color("#33baff")
@@ -18,15 +20,49 @@ var allies := PackedVector2Array()
 var player := Vector2.ZERO
 var direction := Vector2.UP
 var team_color := BLUE
+var spawn_team := -1
+var spawn_selection := Arena.SPAWN_AUTO
+var spawn_bases: Array[Vector3] = []
 
 func set_map(id: int) -> void:
 	map_id = id
 	limit = Arena.bounds()
 	positions = Arena.flags()
+	spawn_bases = [Arena.base_spawn(0), Arena.base_spawn(1)]
 	if not atlases.has(map_id):
 		atlases[map_id] = render_atlas()
 	terrain = atlases[map_id]
 	queue_redraw()
+
+func map_area() -> Rect2:
+	var square := minf(size.x - 20.0, size.y - (120.0 if large else 41.0))
+	return Rect2(Vector2((size.x - square) * 0.5, 53.0 if large else 10.0), Vector2.ONE * square)
+
+func set_spawn_mode(team: int, selection: int) -> void:
+	spawn_team = team
+	spawn_selection = selection
+	mouse_filter = Control.MOUSE_FILTER_STOP if team >= 0 else Control.MOUSE_FILTER_IGNORE
+	queue_redraw()
+
+func flag_available(index: int, team: int) -> bool:
+	return index >= 0 and index < objectives.size() and int(objectives[index][0]) == team
+
+func _gui_input(event: InputEvent) -> void:
+	if spawn_team < 0 or not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
+		return
+	var area := map_area()
+	var lower := Vector2.ONE * -limit
+	var base := spawn_bases[spawn_team]
+	if event.position.distance_squared_to(project(area, lower, limit * 2.0, Vector2(base.x, base.z))) < 20.0 * 20.0:
+		spawn_chosen.emit(Arena.SPAWN_AUTO if spawn_selection == Arena.SPAWN_BASE else Arena.SPAWN_BASE)
+	else:
+		for index in range(positions.size()):
+			var marker := flag_marker(index, area, lower, limit * 2.0)
+			if event.position.distance_squared_to(marker) < 16.0 * 16.0:
+				if flag_available(index, spawn_team):
+					spawn_chosen.emit(Arena.SPAWN_AUTO if spawn_selection == index else index)
+				break
+	accept_event()
 
 func track(local: Dictionary, heading: float, actors: Dictionary, own: int) -> void:
 	var position: Vector3 = local.p
@@ -50,8 +86,7 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.026, 0.045, 0.052, 0.27))
 	else:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.032, 0.066, 0.080, 0.95))
-	var top := 53.0 if large else 10.0
-	var area := Rect2(Vector2((size.x - square) * 0.5, top), Vector2.ONE * square)
+	var area := map_area()
 	var width := limit * 2.0 if large else (58.0 if map_id == 1 else 40.0)
 	var lower := Vector2.ONE * -limit
 	if not large:
@@ -61,11 +96,19 @@ func _draw() -> void:
 	draw_rect(area, FRAME, false, 1.4)
 	for index in range(positions.size()):
 		var flag: Vector3 = positions[index]
-		var marker := project(area, lower, width, Vector2(flag.x, flag.z))
+		var actual := project(area, lower, width, Vector2(flag.x, flag.z))
+		var marker := flag_marker(index, area, lower, width)
 		if not area.grow(-9).has_point(marker):
 			continue
+		if marker != actual:
+			draw_line(actual, marker, Color("#c4cbc3"), 1.0, true)
 		var owner := int(objectives[index][0]) if index < objectives.size() else -1
 		var color := NEUTRAL if owner < 0 else (BLUE if owner == 0 else RED)
+		if spawn_team >= 0:
+			if owner == spawn_team:
+				draw_arc(marker, 16.0, 0.0, TAU, 28, Color.WHITE if spawn_selection == index else color, 2.2, true)
+			else:
+				color = color.darkened(0.39)
 		draw_circle(marker, 12.0 if large else 9.0, Color("#162127"))
 		draw_circle(marker, 10.0 if large else 7.5, color)
 		var radius := 10.0 if large else 7.5
@@ -88,7 +131,15 @@ func _draw() -> void:
 			draw_circle(marker, 4.2, Color("#131c22"))
 			draw_circle(marker, 2.8, team_color)
 	var own := project(area, lower, width, player)
-	if area.grow(-3).has_point(own):
+	if spawn_team >= 0:
+		var base := spawn_bases[spawn_team]
+		var marker := project(area, lower, width, Vector2(base.x, base.z))
+		var color := BLUE if spawn_team == 0 else RED
+		draw_circle(marker, 13.0, Color("#162127"))
+		draw_circle(marker, 10.0, color)
+		draw_arc(marker, 16.0, 0.0, TAU, 28, Color.WHITE if spawn_selection == Arena.SPAWN_BASE else color, 2.2, true)
+		draw_string(ThemeDB.fallback_font, marker + Vector2(18, 5), "База", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+	elif area.grow(-3).has_point(own):
 		var side := Vector2(-direction.y, direction.x)
 		draw_circle(own, 7.0, Color("#15202a"))
 		draw_colored_polygon(PackedVector2Array([own + direction * 11.0, own + side * 4.8 - direction * 5.0,
@@ -97,13 +148,22 @@ func _draw() -> void:
 	draw_string(font, area.position + Vector2(8, 18), "С", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f0eee3"))
 	if large:
 		draw_string(font, Vector2(area.position.x, 33), Arena.MAP_NAMES[map_id], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("#e8f0ee"))
-		draw_string(font, Vector2(area.position.x, area.end.y + 29), "M / Esc — закрыть  ·  Белый маркер — вы  ·  Точки — союзники",
+		var help := "ЛКМ по своей базе или флагу · Повторный щелчок — автовыбор" if spawn_team >= 0 else "M / Esc — закрыть  ·  Белый маркер — вы  ·  Точки — союзники"
+		draw_string(font, Vector2(area.position.x, area.end.y + 29), help,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#b7c8c8"))
 	else:
 		draw_string(font, Vector2(10, area.end.y + 21), "M  ·  Карта", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#aebfc0"))
 
 func project(area: Rect2, lower: Vector2, width: float, at: Vector2) -> Vector2:
 	return area.position + (at - lower) / width * area.size
+
+func flag_marker(index: int, area: Rect2, lower: Vector2, width: float) -> Vector2:
+	var flag: Vector3 = positions[index]
+	var marker := project(area, lower, width, Vector2(flag.x, flag.z))
+	# Flags B and C share the same footprint on different floors.
+	if large and map_id == 0 and index in [1, 2]:
+		marker.x += -18.0 if index == 1 else 18.0
+	return marker
 
 func atlas_point(at: Vector2) -> Vector2:
 	return (at + Vector2.ONE * limit) / (limit * 2.0) * PIXELS

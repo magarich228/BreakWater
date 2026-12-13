@@ -67,6 +67,10 @@ var zone_models: Dictionary = {}
 var pack_models: Dictionary = {}
 var team_picker := OptionButton.new()
 var team_button := Button.new()
+var spawn_map_button := Button.new()
+var spawn_now_button := Button.new()
+var spawn_choice := Arena.SPAWN_AUTO
+var deploy_team := 0
 var repair_bar := ProgressBar.new()
 var minimap := TacticalMap.new()
 var full_map := TacticalMap.new()
@@ -638,6 +642,7 @@ void fragment() {
 	hud.move_child(full_map, 0)
 	full_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	full_map.hide()
+	full_map.spawn_chosen.connect(choose_spawn)
 	hud.hide()
 	pause_panel.hide()
 	make_scoreboard()
@@ -713,6 +718,20 @@ func make_deploy_interface(root: Control) -> void:
 		team_picker.grab_focus()
 	)
 	team_button.hide()
+	hud.add_child(spawn_map_button)
+	spawn_map_button.text = "Точка высадки"
+	spawn_map_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	spawn_map_button.position += Vector2(255, -115)
+	spawn_map_button.pressed.connect(func() -> void:
+		deploy_panel.hide()
+		toggle_tactical(not tactical_open))
+	spawn_map_button.hide()
+	hud.add_child(spawn_now_button)
+	spawn_now_button.text = "Высадиться"
+	spawn_now_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	spawn_now_button.position += Vector2(420, -115)
+	spawn_now_button.pressed.connect(func() -> void: get_parent().request_deploy())
+	spawn_now_button.hide()
 	root.add_child(deploy_panel)
 	deploy_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	deploy_panel.position += Vector2(25, -136)
@@ -723,6 +742,7 @@ func make_deploy_interface(root: Control) -> void:
 	team_picker.add_item("Текущая команда")
 	team_picker.add_item("Синие", 10)
 	team_picker.add_item("Красные", 11)
+	team_picker.item_selected.connect(func(_index: int) -> void: sync_spawn_selection())
 	kit.add_child(team_picker)
 	for index in range(Equipment.DEFAULT.size()):
 		kit.add_child(label(Equipment.SLOT_NAMES[index]))
@@ -770,10 +790,33 @@ func selected_loadout() -> Array:
 func selected_team() -> int:
 	return -1 if team_picker.selected <= 0 else team_picker.get_selected_id() - 10
 
+func selected_spawn() -> int:
+	return spawn_choice
+
+func choose_spawn(point: int) -> void:
+	spawn_choice = point
+	sync_spawn_selection()
+
+func sync_spawn_selection() -> void:
+	var picked_team := selected_team()
+	var team := deploy_team if picked_team < 0 else picked_team
+	if spawn_choice >= 0 and not full_map.flag_available(spawn_choice, team):
+		spawn_choice = Arena.SPAWN_BASE
+	full_map.set_spawn_mode(team if awaiting_deploy and tactical_open else -1, spawn_choice)
+	var site := ""
+	if spawn_choice >= 0:
+		site = "Флаг " + char(65 + spawn_choice)
+	elif spawn_choice == Arena.SPAWN_BASE:
+		site = "База"
+	var name := "Точка высадки" if site.is_empty() else site
+	if spawn_map_button.text != name:
+		spawn_map_button.text = name
+
 func toggle_tactical(open: bool) -> void:
 	tactical_open = open
 	full_map.visible = open
 	minimap.visible = not open
+	sync_spawn_selection()
 
 func label(value: String) -> Label:
 	var result := Label.new()
@@ -824,6 +867,9 @@ func leave_room() -> void:
 	update_flash(0.0)
 	sync_packs({}, 0)
 	team_button.hide()
+	spawn_map_button.hide()
+	spawn_now_button.hide()
+	spawn_choice = Arena.SPAWN_AUTO
 	repair_bar.hide()
 	toggle_tactical(false)
 	menu.show()
@@ -914,6 +960,7 @@ func toggle_pause() -> void:
 func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: int, seconds_left: int) -> void:
 	minimap.objectives = objectives
 	full_map.objectives = objectives
+	deploy_team = actor.team
 	team_picker.set_item_text(0, "Текущая · " + ("Синие" if actor.team == 0 else "Красные"))
 	scores.text = "%d   /   %d    %02d:%02d" % [score.x, score.y, floori(seconds_left / 60.0), seconds_left % 60]
 	health_label.text = "%d HP" % actor.hp
@@ -930,14 +977,22 @@ func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: i
 		awaiting_deploy = ready_menu
 		deploy_button.visible = ready_menu
 		team_button.visible = ready_menu
+		spawn_map_button.visible = ready_menu
+		spawn_now_button.visible = ready_menu
+		spawn_choice = Arena.SPAWN_AUTO
+		if not ready_menu and tactical_open:
+			toggle_tactical(false)
 		deploy_panel.visible = ready_menu and actor.waiting and not pause_panel.visible
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if ready_menu or pause_panel.visible else Input.MOUSE_MODE_CAPTURED
+	if ready_menu:
+		spawn_now_button.disabled = actor.respawn_left > 0
+		sync_spawn_selection()
 	middle.text = ""
 	if winner >= 0:
 		var result := "НИЧЬЯ" if winner == 2 else ("ПОБЕДА" if winner == actor.team else "ПОРАЖЕНИЕ")
 		middle.text = "%s\nСледующий раунд через %d с" % [result, seconds_left]
 	elif actor.hp <= 0:
-		middle.text = "ЛКМ — высадиться" if actor.respawn_left == 0 else "Высадка через %.1f с" % (actor.respawn_left / 60.0)
+		middle.text = ("Выберите точку или нажмите «Высадиться»" if tactical_open else "ЛКМ — высадиться · M — выбор точки") if actor.respawn_left == 0 else "Высадка через %.1f с" % (actor.respawn_left / 60.0)
 	elif actor.down > 0:
 		middle.text = "Оглушён" if actor.quiet_ticks >= Arena.SETTLE_START else "Сбит с ног"
 	elif actor.recover > 0:
