@@ -8,6 +8,12 @@ const BLUE := Color("#33baff")
 const RED := Color("#ff6275")
 const NEUTRAL := Color("#dfd5ad")
 const FRAME := Color("#536b72")
+const MARKER_INK := Color("#162127")
+const FLAG_SPACING := 24.0
+const FLAG_OFFSETS := [
+	Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP,
+	Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1),
+]
 static var atlases: Dictionary[int, ImageTexture] = {}
 
 var large := false
@@ -94,37 +100,8 @@ func _draw() -> void:
 	var source := Rect2(atlas_point(lower), Vector2.ONE * width * PIXELS / (2.0 * limit))
 	draw_texture_rect_region(terrain, area, source, Color(1.0, 1.0, 1.0, 0.66) if large else Color.WHITE)
 	draw_rect(area, FRAME, false, 1.4)
-	for index in range(positions.size()):
-		var flag: Vector3 = positions[index]
-		var actual := project(area, lower, width, Vector2(flag.x, flag.z))
-		var marker := flag_marker(index, area, lower, width)
-		if not area.grow(-9).has_point(marker):
-			continue
-		if marker != actual:
-			draw_line(actual, marker, Color("#c4cbc3"), 1.0, true)
-		var owner := int(objectives[index][0]) if index < objectives.size() else -1
-		var color := NEUTRAL if owner < 0 else (BLUE if owner == 0 else RED)
-		if spawn_team >= 0:
-			if owner == spawn_team:
-				draw_arc(marker, 16.0, 0.0, TAU, 28, Color.WHITE if spawn_selection == index else color, 2.2, true)
-			else:
-				color = color.darkened(0.39)
-		draw_circle(marker, 12.0 if large else 9.0, Color("#162127"))
-		draw_circle(marker, 10.0 if large else 7.5, color)
-		var radius := 10.0 if large else 7.5
-		if index < objectives.size():
-			var progress := absf(objectives[index][1])
-			if progress > 0.02 and progress < 0.999:
-				draw_arc(marker, radius + 3.0, -PI * 0.5, -PI * 0.5 + TAU * progress, 16, color, 2.0, true)
-		draw_string(ThemeDB.fallback_font, marker + Vector2(-4, 4), char(65 + index),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 13 if large else 10, Color("#111c20"))
-		if large and map_id == 1:
-			var title: String = Arena.Forest.BASE_NAMES[index]
-			var font := ThemeDB.fallback_font
-			var text_width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			var label_at := marker + Vector2(16.0 if marker.x + text_width + 19.0 < area.end.x else -text_width - 16.0, 5.0)
-			draw_string_outline(font, label_at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color("#172327"))
-			draw_string(font, label_at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#eef3e8"))
+	if large:
+		draw_full_map_flags(area, lower, width)
 	for ally in allies:
 		var marker := project(area, lower, width, ally)
 		if area.grow(-4).has_point(marker):
@@ -145,14 +122,133 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([own + direction * 11.0, own + side * 4.8 - direction * 5.0,
 			own - direction * 2.5, own - side * 4.8 - direction * 5.0]), Color("#ffffff"))
 	var font := ThemeDB.fallback_font
-	draw_string(font, area.position + Vector2(8, 18), "С", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f0eee3"))
 	if large:
+		draw_string(font, area.position + Vector2(8, 18), "С", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f0eee3"))
 		draw_string(font, Vector2(area.position.x, 33), Arena.MAP_NAMES[map_id], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("#e8f0ee"))
 		var help := "ЛКМ по своей базе или флагу · Повторный щелчок — автовыбор" if spawn_team >= 0 else "M / Esc — закрыть  ·  Белый маркер — вы  ·  Точки — союзники"
 		draw_string(font, Vector2(area.position.x, area.end.y + 29), help,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#b7c8c8"))
 	else:
+		draw_minimap_flags(area, lower, width, own)
+		draw_string(font, Vector2(area.end.x - 9, area.end.y + 21), "С", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f0eee3"))
 		draw_string(font, Vector2(10, area.end.y + 21), "M  ·  Карта", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#aebfc0"))
+
+func draw_full_map_flags(area: Rect2, lower: Vector2, width: float) -> void:
+	for index in range(positions.size()):
+		var flag: Vector3 = positions[index]
+		var actual := project(area, lower, width, Vector2(flag.x, flag.z))
+		var marker := flag_marker(index, area, lower, width)
+		if not area.grow(-9).has_point(marker):
+			continue
+		if marker != actual:
+			draw_line(actual, marker, Color("#c4cbc3"), 1.0, true)
+		var owner := int(objectives[index][0]) if index < objectives.size() else -1
+		var color := NEUTRAL if owner < 0 else (BLUE if owner == 0 else RED)
+		if spawn_team >= 0:
+			if owner == spawn_team:
+				draw_arc(marker, 16.0, 0.0, TAU, 28, Color.WHITE if spawn_selection == index else color, 2.2, true)
+			else:
+				color = color.darkened(0.39)
+		draw_circle(marker, 12.0, MARKER_INK)
+		draw_circle(marker, 10.0, color)
+		if index < objectives.size():
+			var progress := absf(objectives[index][1])
+			if progress > 0.02 and progress < 0.999:
+				draw_arc(marker, 13.0, -PI * 0.5, -PI * 0.5 + TAU * progress, 16, color, 2.0, true)
+		draw_string(ThemeDB.fallback_font, marker + Vector2(-4, 4), char(65 + index),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#111c20"))
+		if map_id == 1:
+			var title: String = Arena.Forest.BASE_NAMES[index]
+			var font := ThemeDB.fallback_font
+			var text_width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var label_at := marker + Vector2(16.0 if marker.x + text_width + 19.0 < area.end.x else -text_width - 16.0, 5.0)
+			draw_string_outline(font, label_at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color("#172327"))
+			draw_string(font, label_at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#eef3e8"))
+
+func draw_minimap_flags(area: Rect2, lower: Vector2, width: float, own: Vector2) -> void:
+	var border := area.grow(-18.0)
+	if not border.has_area():
+		return
+	var origin := own.clamp(border.position + Vector2.ONE, border.end - Vector2.ONE)
+	var occupied := PackedVector2Array()
+	var targets := PackedVector2Array()
+	for flag: Vector3 in positions:
+		targets.append(project(area, lower, width, Vector2(flag.x, flag.z)))
+	# Reserve space for visible objectives first when several point in the same direction.
+	for offscreen in [false, true]:
+		for index in range(targets.size()):
+			var target := targets[index]
+			if (not border.has_point(target)) != offscreen:
+				continue
+			var bearing := origin.direction_to(target) if offscreen else Vector2.ZERO
+			var preferred := edge_flag_position(border, origin, bearing) if offscreen else target
+			var marker := free_flag_position(border, preferred, occupied, offscreen)
+			occupied.append(marker)
+			if not offscreen and marker != target:
+				draw_line(target, marker, Color("#c4cbc3"), 1.0, true)
+			draw_minimap_flag(marker, bearing, index)
+
+func edge_flag_position(border: Rect2, origin: Vector2, bearing: Vector2) -> Vector2:
+	var corner := Vector2(border.end.x if bearing.x > 0.0 else border.position.x,
+		border.end.y if bearing.y > 0.0 else border.position.y)
+	var x_distance := (corner.x - origin.x) / bearing.x if not is_zero_approx(bearing.x) else INF
+	var y_distance := (corner.y - origin.y) / bearing.y if not is_zero_approx(bearing.y) else INF
+	return origin + bearing * minf(x_distance, y_distance)
+
+func free_flag_position(border: Rect2, preferred: Vector2, occupied: PackedVector2Array, offscreen: bool) -> Vector2:
+	if flag_position_is_free(preferred, occupied):
+		return preferred
+	var best := preferred
+	var best_distance := INF
+	var on_vertical_edge := is_equal_approx(preferred.x, border.position.x) or is_equal_approx(preferred.x, border.end.x)
+	var tangent := Vector2.DOWN if on_vertical_edge else Vector2.RIGHT
+	var offsets: Array = [tangent, -tangent] if offscreen else FLAG_OFFSETS
+	for step in range(1, occupied.size() + 1):
+		for offset: Vector2 in offsets:
+			var candidate := (preferred + offset * FLAG_SPACING * step).clamp(border.position, border.end)
+			var distance := candidate.distance_squared_to(preferred)
+			if distance < best_distance and flag_position_is_free(candidate, occupied):
+				best = candidate
+				best_distance = distance
+	if best_distance == INF:
+		var columns := ceili(border.size.x / 4.0)
+		var rows := ceili(border.size.y / 4.0)
+		for x in range(columns + 1):
+			for y in range(rows + 1):
+				if offscreen and x > 0 and x < columns and y > 0 and y < rows:
+					continue
+				var candidate := (border.position + Vector2(x, y) * 4.0).min(border.end)
+				var distance := candidate.distance_squared_to(preferred)
+				if distance < best_distance and flag_position_is_free(candidate, occupied):
+					best = candidate
+					best_distance = distance
+	return best
+
+func flag_position_is_free(marker: Vector2, occupied: PackedVector2Array) -> bool:
+	for existing in occupied:
+		if existing.distance_squared_to(marker) < FLAG_SPACING * FLAG_SPACING - 0.01:
+			return false
+	return true
+
+func draw_minimap_flag(marker: Vector2, bearing: Vector2, index: int) -> void:
+	var owner := int(objectives[index][0]) if index < objectives.size() else -1
+	var color := NEUTRAL if owner < 0 else (BLUE if owner == 0 else RED)
+	if bearing != Vector2.ZERO:
+		var side := bearing.orthogonal()
+		draw_colored_polygon(PackedVector2Array([marker + bearing * 17.0,
+			marker + bearing * 9.0 + side * 4.5, marker + bearing * 9.0 - side * 4.5]), MARKER_INK)
+		draw_colored_polygon(PackedVector2Array([marker + bearing * 15.0,
+			marker + bearing * 10.0 + side * 2.5, marker + bearing * 10.0 - side * 2.5]), color)
+	draw_circle(marker, 10.5, MARKER_INK)
+	if index < objectives.size():
+		var progress := absf(objectives[index][1])
+		if progress > 0.02 and progress < 0.999:
+			draw_arc(marker, 11.5, -PI * 0.5, -PI * 0.5 + TAU * progress, 16, color, 1.5, true)
+	draw_line(marker + Vector2(-6, -6), marker + Vector2(-6, 6), color, 1.5, true)
+	draw_colored_polygon(PackedVector2Array([marker + Vector2(-5, -6), marker + Vector2(7, -6),
+		marker + Vector2(5, -1), marker + Vector2(7, 4), marker + Vector2(-5, 4)]), color)
+	draw_string(ThemeDB.fallback_font, marker + Vector2(-3, 2), char(65 + index),
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 9, MARKER_INK)
 
 func project(area: Rect2, lower: Vector2, width: float, at: Vector2) -> Vector2:
 	return area.position + (at - lower) / width * area.size
