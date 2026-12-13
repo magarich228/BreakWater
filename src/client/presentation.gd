@@ -24,8 +24,8 @@ const TEAM_COLORS := [Color("#08a9ff"), Color("#ff3653")]
 const NEUTRAL := Color("#d0cdac")
 const INK := Color("#101d24")
 const TEXT := Color("#e7eeec")
-const DEFAULT_SERVER_HOST := "cheerleader-tobacco.tun.ply.gg"
-const DEFAULT_SERVER_PORT := 45229
+const DEFAULT_SERVER_HOST := "cleverrabbit819.ddns.net"
+const DEFAULT_SERVER_PORT := 28740
 const RAGDOLL_SEGMENTS := [
 	["Torso", "", Vector3(0, 0.23, 0), Vector3(0.39, 0.48, 0.26), 5.2, 0.0, 0.0],
 	["Head", "Torso", Vector3(0, 0.16, 0), Vector3(0.25, 0.30, 0.25), 0.9, 36.0, 31.0],
@@ -466,6 +466,10 @@ func make_interface() -> void:
 	connect_button.text = "Подключиться"
 	lobby.add_child(connect_button)
 	connect_button.pressed.connect(connect_clicked)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.add_theme_font_size_override("font_size", 16)
+	status.custom_minimum_size.y = 42
+	lobby.add_child(status)
 	lobby.add_child(HSeparator.new())
 	lobby.add_child(label("Ботов при одном игроке"))
 	bot_fill.min_value = 0
@@ -499,7 +503,6 @@ func make_interface() -> void:
 	join_button.text = "Войти по коду"
 	lobby.add_child(join_button)
 	join_button.pressed.connect(func() -> void: join_room(code.text))
-	lobby.add_child(status)
 	set_status("Подключитесь к выделенному серверу", false)
 	directory.add_child(make_quit_button())
 

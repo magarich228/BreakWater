@@ -100,6 +100,7 @@ func connect_to_server(address: String, port: int) -> void:
 		connection_deadline = Time.get_ticks_msec() + CONNECTION_TIMEOUT_MS
 		multiplayer.multiplayer_peer = peer
 	else:
+		push_warning("Connection to %s:%d failed: %s" % [address, port, error_string(result)])
 		view.set_status("Не удалось подключиться: %s" % error_string(result), false)
 
 func _connected() -> void:
@@ -114,6 +115,7 @@ func finish_connection(message: String) -> void:
 	directory_request.rpc_id(1)
 
 func _connection_failed() -> void:
+	push_warning("No ENet response from %s:%d" % [server_address, server_port])
 	_lost("Сервер не ответил. Проверьте адрес и UDP-порт.")
 
 func _lost(message: String = "Соединение с сервером потеряно") -> void:
