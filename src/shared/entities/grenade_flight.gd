@@ -1,7 +1,7 @@
 extends RefCounted
 
-const Arena = preload("res://arena.gd")
-const Equipment = preload("res://equipment.gd")
+const Arena = preload("res://src/shared/arena.gd")
+const Equipment = preload("res://src/shared/equipment.gd")
 const FUSE_TICKS := 138
 const SMOKE_TICKS := 770
 const FIRE_TICKS := 450

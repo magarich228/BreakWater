@@ -1,8 +1,8 @@
 extends RefCounted
 
-const Arena = preload("res://arena.gd")
-const Layout = preload("res://construction_layout.gd")
-const Hull = preload("res://map_hull.gd")
+const Arena = preload("res://src/shared/arena.gd")
+const Layout = preload("res://src/shared/maps/construction_layout.gd")
+const Hull = preload("res://src/shared/maps/map_hull.gd")
 const CONCRETE := Color("#848a8b")
 const SLAB := Color("#646d72")
 const STEEL := Color("#40494c")

@@ -2,7 +2,7 @@ extends Node3D
 
 var map_id := 0
 
-const Arena = preload("res://arena.gd")
+const Arena = preload("res://src/shared/arena.gd")
 const MAX_DROPS := 156
 const MAX_MARKS := 118
 const MAX_POOLS := 42

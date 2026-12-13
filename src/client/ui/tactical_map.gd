@@ -1,6 +1,6 @@
 extends Control
 
-const Arena = preload("res://arena.gd")
+const Arena = preload("res://src/shared/arena.gd")
 const PIXELS := 256
 const BLUE := Color("#33baff")
 const RED := Color("#ff6275")

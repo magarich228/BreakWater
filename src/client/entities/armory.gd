@@ -1,7 +1,7 @@
 extends RefCounted
 
 const STEEL := Color("#343d41")
-const Equipment = preload("res://equipment.gd")
+const Equipment = preload("res://src/shared/equipment.gd")
 const DARK := Color("#20272a")
 const EDGE := Color("#566165")
 const WOOD := Color("#874d2d")

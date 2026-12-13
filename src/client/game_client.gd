@@ -1,22 +1,13 @@
-extends Node
+extends "res://src/shared/net_endpoint.gd"
 
-const Arena = preload("res://arena.gd")
-const Equipment = preload("res://equipment.gd")
-const Vehicle = preload("res://vehicle_sim.gd")
-const MatchRoom = preload("res://match_room.gd")
-const Presentation = preload("res://presentation.gd")
-const PORT := 28740
-const MAX_ROOMS := 8
+const Arena = preload("res://src/shared/arena.gd")
+const Equipment = preload("res://src/shared/equipment.gd")
+const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
+const Presentation = preload("res://src/client/presentation.gd")
 const CLIENT_HISTORY := 120
-const SNAPSHOT_CHUNK_SIZE := 1240
-const SNAPSHOT_MAX_SIZE := 8192
 const LOOK_SENSITIVITY := 0.0039
 const ADS_SENSITIVITY := 0.00325
 
-var rooms: Dictionary = {}
-var membership: Dictionary = {}
-var lobby_requests: Dictionary = {}
-var server_mode := false
 var connected := false
 var room_code := ""
 var generation := 0
@@ -60,29 +51,12 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_connected)
 	multiplayer.connection_failed.connect(_lost)
 	multiplayer.server_disconnected.connect(_lost)
-	multiplayer.peer_disconnected.connect(_peer_left)
-	var args := OS.get_cmdline_user_args()
-	if "--server" in args:
-		server_mode = true
-		var port := PORT
-		for arg: String in args:
-			if arg.begins_with("--port="):
-				port = arg.get_slice("=", 1).to_int()
-		if port < 1024 or port > 65535:
-			push_error("Port must be between 1024 and 65535")
-			get_tree().quit(1)
-			return
-		var peer := ENetMultiplayerPeer.new()
-		var result := peer.create_server(port, 48, 3)
-		if result != OK:
-			push_error("ENet server failed on port %d: %s" % [port, error_string(result)])
-			get_tree().quit(1)
-			return
-		multiplayer.multiplayer_peer = peer
-		print("Breakwater server listening on UDP %d" % port)
-	else:
-		view = Presentation.new()
-		add_child(view)
+	view = Presentation.new()
+	add_child(view)
+
+func _physics_process(_delta: float) -> void:
+	if connected and not room_code.is_empty() and not local.is_empty() and not finished:
+		predict()
 
 func connect_to_server(address: String, port: int) -> void:
 	if multiplayer.has_multiplayer_peer():
@@ -107,101 +81,7 @@ func _lost() -> void:
 	view.show_rooms([])
 	view.set_status("Соединение с сервером потеряно", false)
 
-func _peer_left(id: int) -> void:
-	if server_mode:
-		lobby_requests.erase(id)
-		remove_member(id)
-
-func remove_member(id: int) -> void:
-	if not membership.has(id):
-		return
-	var code: String = membership[id][0]
-	var room: RefCounted = rooms[code]
-	room.leave(id)
-	membership.erase(id)
-	if room.members.is_empty():
-		rooms.erase(code)
-	broadcast_rooms()
-
-func room_directory() -> Array:
-	var listings := []
-	for code: String in rooms:
-		var room: RefCounted = rooms[code]
-		if room.winner < 0 and room.members.size() < Arena.MAX_ACTORS:
-			listings.append([code, room.members.size(), room.actors.size() - room.members.size(),
-				roundi(room.respawn_ticks / 60.0), room.map_id])
-	return listings
-
-func broadcast_rooms() -> void:
-	var listings := room_directory()
-	for peer: int in multiplayer.get_peers():
-		if not membership.has(peer):
-			receive_rooms.rpc_id(peer, listings)
-
-@rpc("any_peer", "call_remote", "reliable", 0)
-func directory_request() -> void:
-	if server_mode:
-		receive_rooms.rpc_id(multiplayer.get_remote_sender_id(), room_directory())
-
-@rpc("any_peer", "call_remote", "reliable", 0)
-func room_request(action: int, code: String, fill: int, seconds: int, allowed: int, selected_map: int) -> void:
-	if not server_mode:
-		return
-	var id := multiplayer.get_remote_sender_id()
-	var now := Time.get_ticks_msec()
-	if now - int(lobby_requests.get(id, -1000)) < 250:
-		return
-	lobby_requests[id] = now
-	if action == 0:
-		remove_member(id)
-		room_reply.rpc_id(id, "", 0, "Вы вышли из комнаты", 0, 0)
-		return
-	if selected_map < Arena.LOBBY_PROTOCOL or selected_map >= Arena.LOBBY_PROTOCOL + Arena.MAP_NAMES.size():
-		room_reply.rpc_id(id, "", 0, "Обновите клиент до версии сервера", 0, 0)
-		return
-	selected_map -= Arena.LOBBY_PROTOCOL
-	if membership.has(id):
-		return
-	if action == 1:
-		if rooms.size() >= MAX_ROOMS:
-			room_reply.rpc_id(id, "", 0, "На сервере нет свободных комнат", 0, 0)
-			return
-		if allowed < 1 or allowed > Equipment.ALL or (allowed & 3) == 0:
-			room_reply.rpc_id(id, "", 0, "Включите основное или второе оружие", 0, 0)
-			return
-		if selected_map < 0 or selected_map >= Arena.MAP_NAMES.size():
-			return
-		code = make_code()
-		rooms[code] = MatchRoom.new(fill, seconds, allowed, selected_map)
-	elif action == 2:
-		code = code.strip_edges().to_upper()
-		if code.length() != 5 or not rooms.has(code):
-			room_reply.rpc_id(id, "", 0, "Комната не найдена", 0, 0)
-			return
-	else:
-		return
-	var room: RefCounted = rooms[code]
-	if room.members.size() >= Arena.MAX_ACTORS or room.winner >= 0:
-		room_reply.rpc_id(id, "", 0, "Комната заполнена или матч завершён", 0, 0)
-		return
-	generation += 1
-	membership[id] = [code, generation]
-	room.join(id)
-	room_reply.rpc_id(id, code, generation, "", room.slot_mask, room.map_id)
-	broadcast_rooms()
-
-func make_code() -> String:
-	var alphabet := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	while true:
-		var code := ""
-		for index in range(5):
-			code += alphabet[randi_range(0, alphabet.length() - 1)]
-		if not rooms.has(code):
-			return code
-	return ""
-
-@rpc("authority", "call_remote", "reliable", 0)
-func room_reply(code: String, token: int, message: String, allowed: int, selected_map: int) -> void:
+func _on_room_reply(code: String, token: int, message: String, allowed: int, selected_map: int) -> void:
 	reset_match()
 	if code.is_empty():
 		view.set_status(message, connected)
@@ -212,56 +92,10 @@ func room_reply(code: String, token: int, message: String, allowed: int, selecte
 	map_id = selected_map
 	view.enter_room(code, allowed, loadout, selected_map)
 
-@rpc("authority", "call_remote", "reliable", 0)
-func receive_rooms(listings: Array) -> void:
+func _on_receive_rooms(listings: Array) -> void:
 	view.show_rooms(listings)
 
-@rpc("any_peer", "call_remote", "reliable", 0)
-func deploy_request(token: int, life: int, kit: Array, team: int = -1) -> void:
-	if not server_mode:
-		return
-	var sender := multiplayer.get_remote_sender_id()
-	var entry: Array = membership.get(sender, [])
-	if not entry.is_empty() and entry[1] == token:
-		rooms[entry[0]].deploy(sender, life, kit, team)
-
-@rpc("any_peer", "call_remote", "reliable", 0)
-func interact_request(token: int, look: Vector2) -> void:
-	if not server_mode or not look.is_finite() or absf(look.x) > PI + 0.001 or absf(look.y) > 1.46:
-		return
-	var sender := multiplayer.get_remote_sender_id()
-	var entry: Array = membership.get(sender, [])
-	if not entry.is_empty() and entry[1] == token:
-		rooms[entry[0]].interact(sender, look)
-
-@rpc("any_peer", "call_remote", "unreliable_ordered", 1)
-func receive_input(token: int, packet: PackedByteArray) -> void:
-	if not server_mode:
-		return
-	var sender := multiplayer.get_remote_sender_id()
-	var entry: Array = membership.get(sender, [])
-	if not entry.is_empty() and entry[1] == token:
-		rooms[entry[0]].enqueue(sender, packet)
-
-func send_snapshot(room: RefCounted) -> void:
-	var raw: PackedByteArray = room.snapshot()
-	var compressed := raw.compress(FileAccess.COMPRESSION_ZSTD)
-	var use_compression := not compressed.is_empty() and compressed.size() < raw.size()
-	var payload := compressed if use_compression else raw
-	var raw_size := raw.size() if use_compression else 0
-	var parts: Array[PackedByteArray] = []
-	for offset in range(0, payload.size(), SNAPSHOT_CHUNK_SIZE):
-		parts.append(payload.slice(offset, offset + SNAPSHOT_CHUNK_SIZE))
-	for id: int in room.members:
-		var own: Dictionary = room.actors[id]
-		var respawn_left := clampi(int(own.respawn) - int(room.tick), 0, 1800)
-		var header := PackedInt32Array([room.tick, own.ack, respawn_left, raw_size, 0, parts.size()])
-		for index in range(parts.size()):
-			header[4] = index
-			receive_snapshot_part.rpc_id(id, membership[id][1], header, parts[index])
-
-@rpc("authority", "call_remote", "unreliable", 2)
-func receive_snapshot_part(token: int, header: PackedInt32Array, part: PackedByteArray) -> void:
+func _on_receive_snapshot_part(token: int, header: PackedInt32Array, part: PackedByteArray) -> void:
 	if token != generation or room_code.is_empty() or header.size() != 6:
 		return
 	var tick := header[0]
@@ -432,13 +266,11 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 	view.sync_zones(zones)
 	view.sync_packs(packs, local.team)
 
-@rpc("authority", "call_remote", "reliable", 0)
-func combat_feedback(token: int, kind: int, heading: float, damages: int) -> void:
+func _on_combat_feedback(token: int, kind: int, heading: float, damages: int) -> void:
 	if token == generation and not room_code.is_empty():
 		view.combat_feedback(kind, heading, damages)
 
-@rpc("authority", "call_remote", "reliable", 0)
-func elimination(token: int, entry: Array) -> void:
+func _on_elimination(token: int, entry: Array) -> void:
 	if token == generation and not room_code.is_empty():
 		view.show_elimination(entry, multiplayer.get_unique_id())
 
@@ -519,16 +351,16 @@ func reset_match() -> void:
 		view.leave_room()
 
 func _input(event: InputEvent) -> void:
-	if not server_mode and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
 		var fullscreen := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if fullscreen else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return
-	if (not server_mode and not room_code.is_empty() and event is InputEventKey and event.pressed and not event.echo
+	if (not room_code.is_empty() and event is InputEventKey and event.pressed and not event.echo
 			and (event.physical_keycode == KEY_M or (view.tactical_open and event.keycode == KEY_ESCAPE))):
 		view.toggle_tactical(not view.tactical_open)
 		get_viewport().set_input_as_handled()
 		return
-	if (not server_mode and not room_code.is_empty() and event is InputEventKey
+	if (not room_code.is_empty() and event is InputEventKey
 			and event.physical_keycode == KEY_TAB):
 		view.scoreboard.visible = event.pressed
 		if event.pressed and not frames.is_empty():
@@ -536,7 +368,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if server_mode or room_code.is_empty() or local.is_empty():
+	if room_code.is_empty() or local.is_empty():
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		view.toggle_pause()
@@ -572,29 +404,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_CTRL, KEY_C: prone = false
 			KEY_G: grenade_pressed = true
 			KEY_F: interact_request.rpc_id(1, generation, Vector2(yaw, pitch))
-
-func _physics_process(_delta: float) -> void:
-	if server_mode:
-		for code: String in rooms:
-			var room: RefCounted = rooms[code]
-			var last_winner: int = room.winner
-			room.advance()
-			if room.winner != last_winner:
-				broadcast_rooms()
-			for signal_event: Array in room.feedback:
-				var recipient: int = signal_event[0]
-				var heading := float(signal_event[2]) if signal_event.size() >= 3 else 0.0
-				var damages := int(signal_event[3]) if signal_event.size() >= 4 else 0
-				combat_feedback.rpc_id(recipient, membership[recipient][1], signal_event[1], heading, damages)
-			room.feedback.clear()
-			for entry: Array in room.eliminations:
-				for id: int in room.members:
-					elimination.rpc_id(id, membership[id][1], entry)
-			room.eliminations.clear()
-			if room.tick % 3 == 0:
-				send_snapshot(room)
-	elif connected and not room_code.is_empty() and not local.is_empty() and not finished:
-		predict()
 
 func predict() -> void:
 	Arena.select_map(map_id)

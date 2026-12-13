@@ -1,9 +1,9 @@
 extends RefCounted
 
-const Layout = preload("res://construction_layout.gd")
-const Forest = preload("res://forest_layout.gd")
-const Equipment = preload("res://equipment.gd")
-const Hull = preload("res://map_hull.gd")
+const Layout = preload("res://src/shared/maps/construction_layout.gd")
+const Forest = preload("res://src/shared/maps/forest_layout.gd")
+const Equipment = preload("res://src/shared/equipment.gd")
+const Hull = preload("res://src/shared/maps/map_hull.gd")
 const MAP_NAMES := ["Недострой", "Сосновый рубеж"]
 const LOBBY_PROTOCOL := 792
 const MAX_ACTORS := 32

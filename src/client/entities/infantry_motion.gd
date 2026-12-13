@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Arena = preload("res://arena.gd")
+const Arena = preload("res://src/shared/arena.gd")
 
 var phase := 0.0
 var run := 0.0

@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Arena = preload("res://arena.gd")
+const Arena = preload("res://src/shared/arena.gd")
 const EQUIP_POINT := 0.41
 
 var shown := -1

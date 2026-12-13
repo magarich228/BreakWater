@@ -68,8 +68,11 @@ func _initialize() -> void:
         foreach ($file in $projectFiles) {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $project
         }
-        Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.gd' -File |
-            Copy-Item -Destination $project
+        $source = Join-Path $project 'src'
+        New-Item -ItemType Directory -Path $source | Out-Null
+        foreach ($part in @('shared', $package.ToLowerInvariant())) {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot "src/$part") -Destination $source -Recurse
+        }
         Copy-Item -LiteralPath $noticePath -Destination $bundle
         if ($package -eq 'Client') {
             $audio = Join-Path $project 'audio'

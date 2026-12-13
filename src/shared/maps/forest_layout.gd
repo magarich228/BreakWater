@@ -1,7 +1,7 @@
 extends RefCounted
 
-const Hull = preload("res://map_hull.gd")
-const StairGeometry = preload("res://stair_geometry.gd")
+const Hull = preload("res://src/shared/maps/map_hull.gd")
+const StairGeometry = preload("res://src/shared/maps/stair_geometry.gd")
 const RUNG_SPACING := 0.30
 const LIMIT := 104.0
 const TERRAIN_STRIDE := 2

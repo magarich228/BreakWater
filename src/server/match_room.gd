@@ -1,12 +1,12 @@
 extends RefCounted
 
-const Arena = preload("res://arena.gd")
-const Equipment = preload("res://equipment.gd")
-const Layout = preload("res://construction_layout.gd")
-const Forest = preload("res://forest_layout.gd")
-const Vehicle = preload("res://vehicle_sim.gd")
-const Grenade = preload("res://grenade_flight.gd")
-const Navigation = preload("res://construction_navigation.gd")
+const Arena = preload("res://src/shared/arena.gd")
+const Equipment = preload("res://src/shared/equipment.gd")
+const Layout = preload("res://src/shared/maps/construction_layout.gd")
+const Forest = preload("res://src/shared/maps/forest_layout.gd")
+const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
+const Grenade = preload("res://src/shared/entities/grenade_flight.gd")
+const Navigation = preload("res://src/server/navigation.gd")
 const WIN_SCORE := 540
 const ROUND_TICKS := 15 * 60 * 60
 const INTERMISSION_TICKS := 9 * 60

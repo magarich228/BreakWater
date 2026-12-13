@@ -1,9 +1,9 @@
 extends RefCounted
 
-const Arena = preload("res://arena.gd")
-const Forest = preload("res://forest_layout.gd")
-const Site = preload("res://construction_site.gd")
-const Hull = preload("res://map_hull.gd")
+const Arena = preload("res://src/shared/arena.gd")
+const Forest = preload("res://src/shared/maps/forest_layout.gd")
+const Site = preload("res://src/client/maps/construction_site.gd")
+const Hull = preload("res://src/shared/maps/map_hull.gd")
 const PALETTE := {
 	"wall": Color("#a6a394"), "floor": Color("#807d6d"), "roof": Color("#3d5354"),
 	"timber": Color("#715342"), "sand": Color("#988362"), "crate": Color("#8d7047"),

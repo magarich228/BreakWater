@@ -1,9 +1,9 @@
 extends RefCounted
 
-const Arena = preload("res://arena.gd")
-const Layout = preload("res://construction_layout.gd")
-const StairGeometry = preload("res://stair_geometry.gd")
-const Vehicle = preload("res://vehicle_sim.gd")
+const Arena = preload("res://src/shared/arena.gd")
+const Layout = preload("res://src/shared/maps/construction_layout.gd")
+const StairGeometry = preload("res://src/shared/maps/stair_geometry.gd")
+const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const GRID_LIMIT := int(Layout.LIMIT)
 const LEVELS := [0.0, 3.0, 6.0]
 static var graphs: Dictionary = {}

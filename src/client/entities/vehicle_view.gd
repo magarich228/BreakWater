@@ -1,7 +1,7 @@
 extends RefCounted
 
-const Arena = preload("res://arena.gd")
-const Vehicle = preload("res://vehicle_sim.gd")
+const Arena = preload("res://src/shared/arena.gd")
+const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const STEEL := Color("#212928")
 const RUBBER := Color("#15191b")
 const PAINT := Color("#aa9e62")

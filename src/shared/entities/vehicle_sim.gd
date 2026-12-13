@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Arena = preload("res://arena.gd")
+const Arena = preload("res://src/shared/arena.gd")
 const MAX_HEALTH := 280
 const HEIGHT := 0.53
 const TOP_SPEED := 15.0

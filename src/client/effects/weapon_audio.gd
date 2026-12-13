@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Equipment = preload("res://equipment.gd")
+const Equipment = preload("res://src/shared/equipment.gd")
 const SAMPLE_RATE := 24000
 
 static func shot(source: AudioStreamWAV, weapon: int) -> AudioStreamWAV:
