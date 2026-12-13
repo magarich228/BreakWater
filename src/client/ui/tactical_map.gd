@@ -256,9 +256,9 @@ func project(area: Rect2, lower: Vector2, width: float, at: Vector2) -> Vector2:
 func flag_marker(index: int, area: Rect2, lower: Vector2, width: float) -> Vector2:
 	var flag: Vector3 = positions[index]
 	var marker := project(area, lower, width, Vector2(flag.x, flag.z))
-	# Flags B and C share the same footprint on different floors.
-	if large and map_id == 0 and index in [1, 2]:
-		marker.x += -18.0 if index == 1 else 18.0
+	# Flags A and B almost overlap on the map because they are on different floors.
+	if large and map_id == 0 and index in [0, 1]:
+		marker.x += -18.0 if index == 0 else 18.0
 	return marker
 
 func atlas_point(at: Vector2) -> Vector2:

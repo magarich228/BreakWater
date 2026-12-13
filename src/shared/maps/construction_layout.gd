@@ -6,11 +6,11 @@ const LIMIT := 32.0
 const TERRAIN_STRIDE := 1
 const SPAWN_LANES := [0.0, -0.75, 0.75, -4.4, 4.4, -5.1, 5.1, -5.8, 5.8]
 const FOOTPRINT := Vector3(1.63, 1.0, 1.74)
-const FLAGS := [Vector3(-5.3, 6, 2.6), Vector3(2.6, 0, -1.6), Vector3(2.9, 3, -1.2)]
+const FLAGS := [Vector3(2.6, 0, -1.6), Vector3(2.9, 3, -1.2), Vector3(-5.3, 6, 2.6)]
 const FLAG_SPAWNS := [
-	[Vector3(-5.0, 6, 6.7), Vector3(-7.3, 6, -6.1), Vector3(0.7, 6, 2.3)],
 	[Vector3(5.0, 0, 3.9), Vector3(5.2, 0, -4.7), Vector3(-1.6, 0, -4.8)],
 	[Vector3(-1.0, 3, 4.7), Vector3(4.8, 3, -6.4), Vector3(7.5, 3, -5.2)],
+	[Vector3(-5.0, 6, 6.7), Vector3(-7.3, 6, -6.1), Vector3(0.7, 6, 2.3)],
 ]
 const STAIR_PLAN := [
 	# Foot of the stairs, top landing, width.
