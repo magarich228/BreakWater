@@ -857,7 +857,7 @@ func set_ping(milliseconds: int = -1) -> void:
 func connect_clicked() -> void:
 	if address.text.strip_edges().is_empty():
 		return
-	status.text = "Подключение…"
+	set_status("Подключение…", false, true)
 	get_parent().connect_to_server(address.text.strip_edges(), int(port.value))
 
 func enter_room(token: String, allowed: int, kit: Array, selected_map: int) -> void:

@@ -8,6 +8,7 @@ const UpdateClient = preload("res://src/client/update_client.gd")
 const CLIENT_HISTORY := 120
 const LOOK_SENSITIVITY := 0.0039
 const ADS_SENSITIVITY := 0.00325
+const CONNECTION_TIMEOUT_MS := 10000
 
 var connected := false
 var room_code := ""
@@ -16,6 +17,7 @@ var view: Node3D
 var updates := UpdateClient.new()
 var server_address := ""
 var server_port := 0
+var connection_deadline := 0
 var ping_refresh := 0.0
 
 var command_id := 0
@@ -55,7 +57,7 @@ var round_number := 0
 
 func _ready() -> void:
 	multiplayer.connected_to_server.connect(_connected)
-	multiplayer.connection_failed.connect(_lost)
+	multiplayer.connection_failed.connect(_connection_failed)
 	multiplayer.server_disconnected.connect(_lost)
 	view = Presentation.new()
 	add_child(view)
@@ -84,6 +86,7 @@ func _physics_process(_delta: float) -> void:
 func connect_to_server(address: String, port: int) -> void:
 	updates.cancel()
 	connected = false
+	connection_deadline = 0
 	ping_refresh = 0.0
 	view.set_ping()
 	server_address = address
@@ -94,11 +97,13 @@ func connect_to_server(address: String, port: int) -> void:
 	var peer := ENetMultiplayerPeer.new()
 	var result := peer.create_client(address, port, UpdateClient.NETWORK_CHANNELS)
 	if result == OK:
+		connection_deadline = Time.get_ticks_msec() + CONNECTION_TIMEOUT_MS
 		multiplayer.multiplayer_peer = peer
 	else:
-		view.set_status(error_string(result), false)
+		view.set_status("Не удалось подключиться: %s" % error_string(result), false)
 
 func _connected() -> void:
+	connection_deadline = 0
 	updates.check_server(server_address, server_port)
 
 func finish_connection(message: String) -> void:
@@ -108,14 +113,20 @@ func finish_connection(message: String) -> void:
 	view.set_status(message, true)
 	directory_request.rpc_id(1)
 
-func _lost() -> void:
+func _connection_failed() -> void:
+	_lost("Сервер не ответил. Проверьте адрес и UDP-порт.")
+
+func _lost(message: String = "Соединение с сервером потеряно") -> void:
 	updates.cancel()
 	connected = false
+	connection_deadline = 0
 	view.set_ping()
+	if multiplayer.has_multiplayer_peer():
+		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = null
 	reset_match()
 	view.show_rooms([])
-	view.set_status("Соединение с сервером потеряно", false)
+	view.set_status(message, false)
 
 func _on_room_reply(code: String, token: int, message: String, allowed: int, selected_map: int) -> void:
 	reset_match()
@@ -531,6 +542,8 @@ func simulate_input(keys: int, heading: float) -> void:
 		Arena.move(local, keys, heading)
 
 func _process(delta: float) -> void:
+	if connection_deadline > 0 and Time.get_ticks_msec() >= connection_deadline:
+		_connection_failed()
 	if connected:
 		ping_refresh -= delta
 		if ping_refresh <= 0.0:
