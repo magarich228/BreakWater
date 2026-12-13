@@ -13,6 +13,7 @@ var generation := 0
 var directory_dirty := false
 
 func _ready() -> void:
+	(multiplayer as SceneMultiplayer).server_relay = false
 	multiplayer.peer_disconnected.connect(_peer_left)
 	var port := PORT
 	for arg: String in OS.get_cmdline_user_args():
