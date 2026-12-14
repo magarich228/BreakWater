@@ -25,6 +25,7 @@ func _ready() -> void:
 		push_error("Port must be between 1024 and 65535")
 		get_tree().quit(1)
 		return
+	MatchRoom.Navigation.warm_up()
 	var peer := ENetMultiplayerPeer.new()
 	var result := peer.create_server(port, 48, UpdateServer.NETWORK_CHANNELS)
 	if result != OK:

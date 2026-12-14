@@ -14,7 +14,7 @@ static func fuse_ticks(weapon: int) -> int:
 		Equipment.FLASH: return 98
 	return FUSE_TICKS
 
-static func velocity(yaw: float, pitch: float, movement: Vector2, weapon: int = Equipment.FRAG, short: bool = false) -> Vector3:
+static func velocity(yaw: float, pitch: float, movement: Vector2, weapon: int = Equipment.FRAG, short: bool = false, medium: bool = false, vertical: float = 0.0) -> Vector3:
 	var speed := 26.0
 	var lift := 6.5
 	if weapon == Equipment.SMOKE:
@@ -26,10 +26,13 @@ static func velocity(yaw: float, pitch: float, movement: Vector2, weapon: int = 
 	elif weapon == Equipment.FLASH:
 		speed = 24.0
 		lift = 5.2
-	if short:
+	if medium:
+		speed *= 0.65
+		lift *= 0.72
+	elif short:
 		speed *= 0.32
 		lift *= 0.37
-	return Arena.direction(yaw, pitch) * speed + Vector3.UP * lift + Vector3(movement.x, 0, movement.y) * 0.60
+	return Arena.direction(yaw, pitch) * speed + Vector3.UP * lift + Vector3(movement.x, clampf(vertical, -5.0, 6.0), movement.y) * 0.95
 
 static func launch(eye: Vector3, yaw: float, pitch: float) -> Vector3:
 	var hand := eye + Arena.direction(yaw, pitch) * 0.37

@@ -108,6 +108,10 @@ var smoke_material := StandardMaterial3D.new()
 var screen_smoke_material := StandardMaterial3D.new()
 var muzzle_flare: ArrayMesh
 var pellet_mesh := CapsuleMesh.new()
+var tracer_mesh := CapsuleMesh.new()
+var tracer_tail := CylinderMesh.new()
+var carried_templates: Dictionary[int, Node3D] = {}
+var brass_meshes: Dictionary[bool, CylinderMesh] = {}
 var flare_material := StandardMaterial3D.new()
 var recoil := 0.0
 var climb_hands: Array[Node3D] = []
@@ -207,6 +211,7 @@ func _ready() -> void:
 	flash_canvas.add_child(flash_overlay)
 	flash_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	make_smoke_material()
+	warm_up_effects()
 	make_muzzle_flare()
 	pellet_mesh.radius = 0.021
 	pellet_mesh.height = 0.27
@@ -215,6 +220,27 @@ func _ready() -> void:
 	var pellet_material := material(Color("#ffdf9a"))
 	pellet_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pellet_mesh.material = pellet_material
+	tracer_mesh.radius = 0.035
+	tracer_mesh.height = 0.23
+	tracer_mesh.radial_segments = 10
+	tracer_mesh.rings = 4
+	tracer_tail.bottom_radius = tracer_mesh.radius * 0.78
+	tracer_tail.top_radius = 0.002
+	tracer_tail.height = 0.47
+	tracer_tail.radial_segments = 8
+	for mesh: PrimitiveMesh in [tracer_mesh, tracer_tail]:
+		var tint := Color("#ffde8e")
+		var glow := material(tint if mesh == tracer_mesh else tint.darkened(0.15))
+		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mesh.material = glow
+	for pistol: bool in [true, false]:
+		var brass := CylinderMesh.new()
+		brass.top_radius = 0.009 if pistol else 0.019
+		brass.bottom_radius = brass.top_radius
+		brass.height = 0.035 if pistol else 0.072
+		brass.radial_segments = 12
+		brass.material = material(Color("#b08c4b"))
+		brass_meshes[pistol] = brass
 	for kind in range(12):
 		sounds.append(make_sound(kind))
 	for weapon: int in Equipment.SUPPRESSED:
@@ -309,19 +335,41 @@ func make_world() -> void:
 			0.045, 0.041, Color("#343d3a"))
 	overview()
 
+	# Camera-only meshes must not cast dozens of shadows onto world geometry.
+	for part: MeshInstance3D in camera.find_children("*", "MeshInstance3D", true, false):
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 func build_pistol_hands(weapon: Node3D, slot: int) -> void:
 	var paired := slot == Equipment.DUAL
 	for side in [-1, 1]:
 		var hand := Node3D.new()
-		if side < 0:
+		if paired:
+			var pistol := weapon.get_node("LeftPistol" if side < 0 else "RightPistol") as Node3D
+			pistol.add_child(hand)
+		else:
+			weapon.add_child(hand)
+		if side < 0 and not paired:
 			hand.name = "SupportHand"
-		weapon.add_child(hand)
-		var x: float = side * 0.103 if paired else (0.020 if side > 0 else -0.035)
+		var x: float = 0.0 if paired else (0.020 if side > 0 else -0.035)
 		var wrist := Vector3(x, -0.133 if side > 0 or paired else -0.15, 0.094)
 		var elbow := Vector3(side * 0.21, -0.24, 0.365)
 		InfantryMesh.span(self, hand, elbow, wrist, 0.077, 0.053, Color("#53605e"))
 		var palm := Vector3(x * (1.0 if paired else 0.61), -0.086 if side > 0 or paired else -0.12, 0.036)
 		InfantryMesh.span(self, hand, wrist, palm, 0.054, 0.045, Color("#303737"))
+
+func pose_dual_pistols(held: Node3D, cycle: float, irons: float, reload_pose: float, swing: float) -> void:
+	var kick := (1.0 - smoothstep(0.10, 0.88, cycle)) * lerpf(1.0, 0.66, irons)
+	var settle := sin(PI * smoothstep(0.58, 1.0, cycle)) * 0.09
+	for side: int in [-1, 1]:
+		var pistol := held.get_node("LeftPistol" if side < 0 else "RightPistol") as Node3D
+		var impulse := kick - settle if (side < 0) == dual_left else 0.0
+		var stride := side * swing * (0.013 + sprint_pose * 0.053) * (1.0 - irons)
+		var width := lerpf(0.30, 0.168, irons) - reload_pose * 0.045
+		var wrist := Vector3(side * width, stride + impulse * 0.018, impulse * 0.075 - stride)
+		pistol.rotation = Vector3(0.065 + impulse * 0.245 + stride, side * (0.085 - impulse * 0.028),
+			side * (0.062 - impulse * 0.095 + reload_pose * 0.32))
+		var pivot := Vector3(0, -0.124, 0.089)
+		pistol.position = wrist + pivot - pistol.basis * pivot
 
 func build_climb_hands() -> void:
 	for side in [-1, 1]:
@@ -361,6 +409,7 @@ func load_map(id: int) -> void:
 		return
 	map_id = id
 	var trench := id == Arena.TRENCH_MAP
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if id == 1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 43.0 if id == 1 else 67.0
 	sun.light_color = Color("#d2d1c7") if trench else Color("#ffdbaf")
 	sun.light_energy = 0.79 if trench else 1.0
@@ -631,12 +680,14 @@ void fragment() {
 	health_label.add_theme_font_size_override("font_size", 27)
 	hud.add_child(weapon_label)
 	weapon_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	weapon_label.offset_left = -360
+	weapon_label.offset_left = -444
 	weapon_label.offset_right = -28
-	weapon_label.offset_top = -66
+	weapon_label.offset_top = -86
+	weapon_label.add_theme_color_override("font_outline_color", Color(0,0,0,0.8))
+	weapon_label.add_theme_constant_override("outline_size", 4)
 	weapon_label.offset_bottom = -18
 	weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	weapon_label.add_theme_font_size_override("font_size", 25)
+	weapon_label.add_theme_font_size_override("font_size", 21)
 	middle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	middle.add_theme_font_size_override("font_size", 31)
 	hud.add_child(middle)
@@ -687,7 +738,7 @@ void fragment() {
 	pause_items.add_child(label("ЛКМ — огонь · ПКМ — прицел · R — перезарядка"))
 	pause_items.add_child(label("1 / 2 / 3 / 4 — оружие"))
 	pause_items.add_child(label("ЛКМ с дрелью — ремонт техники"))
-	pause_items.add_child(label("G — бросок снаряжения  ·  С гранатой в руках ЛКМ / ПКМ — далеко / близко"))
+	pause_items.add_child(label("G — быстрый бросок  ·  Отпустить ЛКМ / обе / ПКМ — далеко / средне / близко"))
 	pause_items.add_child(label("F11 — полноэкранный / оконный режим"))
 	pause_items.add_child(label("M — карта"))
 	var resume := Button.new()
@@ -951,6 +1002,7 @@ func leave_room() -> void:
 	action_command = 0
 	action_weapon = -1
 	action_sequence = 0
+	dual_left = false
 	action_phase = 1.0
 	flash_visual_left = 0.0
 	flash_audio_left = 0.0
@@ -995,7 +1047,7 @@ func leave_room() -> void:
 	throw_gestures.clear()
 	for id: int in ragdolls.keys():
 		remove_ragdoll(id)
-	for grenade: MeshInstance3D in grenade_models.values():
+	for grenade: Node3D in grenade_models.values():
 		grenade.queue_free()
 	grenade_models.clear()
 	for cloud: Node3D in zone_models.values():
@@ -1143,7 +1195,7 @@ func update_weapon_label(actor: Dictionary) -> void:
 		ammo_text = "ЛКМ — ремонт"
 	if actor.reload:
 		ammo_text = "перезарядка"
-	weapon_label.text = "%s   %s   ·   Гранаты %d" % [name_text, ammo_text, actor.grenades_left]
+	weapon_label.text = "%s\n%s   ·   Гранаты %d" % [name_text, ammo_text, actor.grenades_left]
 
 func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 		previous: Dictionary, next: Dictionary, blend: float, own: int, delta: float) -> void:
@@ -1306,7 +1358,7 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 	burn_glow = move_toward(burn_glow, 1.0 if local.burning and not local.waiting else 0.0, delta * 4.0)
 	damage_material.set_shader_parameter("burn", burn_glow)
 	crosshair.impact = hit_left
-	crosshair.aimed = aiming
+	crosshair.aimed = aiming and local.weapon != Equipment.DUAL
 	var angular_spread := Equipment.spread(local.weapon, aiming, local.stance, local.planar.length(),
 		not Arena.grounded_at(p, local.v), local.kick)
 	crosshair.spread = lerpf(crosshair.spread, clampf(angular_spread * 215.0, 0.0, 21.0), minf(delta * 16.0, 1.0))
@@ -1344,13 +1396,14 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 func begin_throw(id: int, weapon: int, elapsed: float, short: bool = false) -> void:
 	throw_gestures[id] = [weapon, elapsed, short]
 
-func sync_weapon_cycle(weapon: int, remaining: int, ack: int, sequence: int) -> void:
+func sync_weapon_cycle(weapon: int, remaining: int, ack: int, sequence: int, left: bool) -> void:
 	if ack < action_command:
 		return
 	if action_sequence != sequence or action_weapon != weapon:
 		action_clicks = 0
 	action_weapon = weapon
 	action_sequence = sequence
+	dual_left = left
 	action_phase = clampf(1.0 - float(remaining) / maxf(1, Equipment.COOLDOWN[weapon]), 0.0, 1.0)
 
 func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array, delta: float) -> bool:
@@ -1430,7 +1483,14 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 	gun_pos = gun_pos.lerp(sight, irons)
 	gun_pos.z += recoil * irons * 0.37
 	gun_rotation *= 1.0 - irons
-	if manual_cycle:
+	if shown == Equipment.DUAL:
+		gun_pos = Vector3(0, -0.19, -0.47).lerp(Vector3(0, -0.133, -0.51), irons)
+		gun_pos += Vector3(swing * 0.009, lift * 0.009 - landing_pose * 0.07 - jump_pose * 0.038, 0)
+		gun_pos.y -= switching * 0.34 + sprint_pose * 0.12
+		gun_pos.y += presentation_pose * 0.062
+		gun_rotation = Vector3(-0.49 * sprint_pose - 0.45 * switching + presentation_pose * 0.24, 0, 0)
+		pose_dual_pistols(held, cycle, irons, presentation_pose, swing)
+	elif manual_cycle:
 		gun_pos += Vector3(0.051, -0.10, 0.052) * cycle_pose
 		gun_rotation += Vector3(-0.15, 0.02, 0.17) * cycle_pose
 	else:
@@ -1471,7 +1531,7 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 	if action_weapon == shown:
 		action_phase = minf(1.0, action_phase + delta * 60.0 / maxf(1.0, Equipment.COOLDOWN[shown]))
 	if reload_progress == 0.0:
-		Armory.pose_action(held, shown, cycle, action_sequence, empty)
+		Armory.pose_action(held, shown, cycle, int(dual_left) if shown == Equipment.DUAL else action_sequence, empty)
 		if manual_cycle and weapon_ready and cycle < 1.0:
 			if cycle >= 0.44 and (action_clicks & 1) == 0:
 				play_handling(shown, 2, Vector3.ZERO, true)
@@ -1742,7 +1802,14 @@ func make_soldier_rig(team: int) -> Node3D:
 	return body
 
 func build_carried_weapon(rig: Node3D, slot: int) -> Node3D:
-	var carried := Armory.build(self, rig, slot)
+	if not carried_templates.has(slot):
+		carried_templates[slot] = make_carried_template(slot)
+	var instance := carried_templates[slot].duplicate() as Node3D
+	rig.add_child(instance)
+	return instance
+
+func make_carried_template(slot: int) -> Node3D:
+	var carried := Armory.build(self, self, slot)
 	InfantryMesh.bake_parts(carried, third_person_material)
 	if Equipment.slot_for(slot) == 1:
 		carried.scale *= 0.91
@@ -1767,8 +1834,8 @@ func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: fl
 	var contact: bool = motion.update(rig, actor, delta, not audible or camera.position.distance_squared_to(model.position) < 26.0 * 26.0)
 	var running: float = motion.run
 	var gait: float = sin(motion.phase * TAU) * motion.moving * (1.0 - motion.air)
-	if contact and audible and model.visible and camera.position.distance_squared_to(model.position) < 225:
-		positional_sound(6, model.position + Vector3.UP * 0.08, -26.0 + motion.load * 4.0)
+	if contact and audible and model.visible and camera.position.distance_squared_to(model.position) < 484:
+		positional_sound(6, model.position + Vector3.UP * 0.08, -21.0 + motion.load * 4.0 - (6.0 if actor.stance > 0 else 0.0))
 	var previous_reload := float(model.get_meta("reload_progress", 0.0))
 	var reload := advance_reload(actor, previous_reload, delta)
 	if audible and model.visible and camera.position.distance_squared_to(model.position) < 225:
@@ -1812,14 +1879,16 @@ func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: fl
 	Armory.pose_reload(model.get_meta("weapon"), shown, reload if transition.phase > 0.86 else 0.0, empty)
 	if reload == 0:
 		var phase := 1.0 - float(actor.cycle_remaining) / maxf(1.0, Equipment.COOLDOWN[shown]) if shown == actor.weapon else 1.0
-		Armory.pose_action(carried, shown, clampf(phase, 0.0, 1.0), actor.shots_fired, empty)
+		var sequence: int = int(actor.dual_left) if shown == Equipment.DUAL else actor.shots_fired
+		Armory.pose_action(carried, shown, clampf(phase, 0.0, 1.0), sequence, empty)
 	for side in ["Left", "Right"]:
 		var factor := -1.0 if side == "Left" else 1.0
 		var arm: Node3D = rig.get_node("Arm" + side)
 		var forearm: Node3D = arm.get_node("Forearm")
+		var arm_kick := kick if shown != Equipment.DUAL or (factor < 0) == actor.dual_left else 0.0
 		var arm_pitch: float = (actor.pitch * 0.66 * (1.0 - running)
 			- gait * factor * (0.09 + running * (0.45 if factor < 0 else 0.17))
-			+ kick * 0.28 - running * 0.47 - handling * (0.64 if factor < 0 else 0.30)
+			+ arm_kick * 0.28 - running * 0.47 - handling * (0.64 if factor < 0 else 0.30)
 			- lowered * (0.36 if factor > 0 else 0.64) + motion.air * 0.16 - motion.load * 0.32)
 		if factor > 0:
 			var short := not gesture.is_empty() and bool(gesture[2])
@@ -1831,9 +1900,11 @@ func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: fl
 		var bend: float = handling * (0.73 if factor < 0 else 0.20) + running * 0.24 + lowered * 0.33 + motion.air * 0.11
 		if Equipment.slot_for(shown) == 1:
 			bend += 0.17 * (1.0 - running) * (1.0 - handling)
-		forearm.rotation.x = lerpf(forearm.rotation.x, bend + kick * 0.10 * factor, smoothing)
+		forearm.rotation.x = lerpf(forearm.rotation.x, bend + arm_kick * 0.10 * factor, smoothing)
 	if carried.visible:
-		var tilt := clampf(actor.pitch * 0.68 - running * 0.48 - lowered * 0.59 - handling * 0.24 + kick * 0.16, -0.92, 0.78)
+		var base_tilt: float = actor.pitch * 0.68 - running * 0.48 - lowered * 0.59 - handling * 0.24
+		var right_kick := 0.0 if shown == Equipment.DUAL and actor.dual_left else kick
+		var tilt := clampf(base_tilt + right_kick * 0.16, -0.92, 0.78)
 		var frame := model.global_basis.orthonormalized()
 		var size: Vector3 = carried.get_meta("size")
 		var aim := frame * Basis.from_euler(Vector3(tilt, running * 0.28, running * 0.30)).scaled_local(size)
@@ -1845,7 +1916,10 @@ func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: fl
 		carried.global_transform = Transform3D(aim, right_wrist - aim * grip)
 		if shown == Equipment.DUAL:
 			var left_shoulder := rig.get_node("ArmLeft") as Node3D
+			var left_tilt := clampf(base_tilt + (kick * 0.16 if actor.dual_left else 0.0), -0.92, 0.78)
+			reach = reach.rotated(Vector3.RIGHT, left_tilt - tilt)
 			reach.x *= -1.0
+			aim = frame * Basis.from_euler(Vector3(left_tilt, -running * 0.28, -running * 0.30)).scaled_local(size)
 			motion.hold_foregrip(rig, left_shoulder.global_position + frame * reach, 1.0)
 			var left := left_shoulder.get_node("Forearm") as Node3D
 			var left_wrist := left.to_global(left.get_meta("wrist"))
@@ -2370,6 +2444,30 @@ func show_blast(at: Vector3) -> void:
 	if distance < 8:
 		recoil = maxf(recoil, (1.0 - distance / 8.0) * 0.17)
 
+# Exercise the particle and local light shader variants while the lobby is opening.
+func warm_up_effects() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var holder := Node3D.new()
+	camera.add_child(holder)
+	holder.position = Vector3(0, 0, -2)
+	var light := OmniLight3D.new()
+	light.light_energy = 0.001
+	light.omni_range = 5.0
+	holder.add_child(light)
+	for surface: Material in [smoke_material, screen_smoke_material, material(Color.WHITE)]:
+		var particles := CPUParticles3D.new()
+		particles.amount = 1
+		particles.gravity = Vector3.ZERO
+		particles.preprocess = 0.1
+		var quad := QuadMesh.new()
+		quad.size = Vector2(0.0001, 0.0001)
+		quad.material = surface
+		particles.mesh = quad
+		holder.add_child(particles)
+	await RenderingServer.frame_post_draw
+	holder.queue_free()
+
 func make_smoke_material() -> void:
 	configure_smoke_material(smoke_material, PackedColorArray([Color(0.65, 0.62, 0.58, 0.82),
 		Color(0.63, 0.60, 0.56, 0.50), Color(0.60, 0.57, 0.52, 0.0)]))
@@ -2510,24 +2608,14 @@ func create_projectile(id: int, from: Vector3, velocity: Vector3, weapon: int, a
 		trail.emitting = age >= 0.055
 		projectiles[id] = [body, velocity, 116.0 / 60.0 - age, weapon, trail, age]
 		return
-	var geometry := CapsuleMesh.new()
-	geometry.radius = 0.035
-	geometry.height = 0.23
-	geometry.radial_segments = 10
-	geometry.rings = 4
-	var tint := Color("#ffde8e")
-	var capsule := mesh_at(body, Vector3.ZERO, geometry, tint)
-	capsule.rotation.x = PI * 0.5
-	capsule.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var taper := CylinderMesh.new()
-	taper.bottom_radius = geometry.radius * 0.78
-	taper.top_radius = 0.002
-	taper.height = 0.47
-	taper.radial_segments = 8
-	var tail := mesh_at(body, Vector3(0, 0, geometry.height * 0.4 + taper.height * 0.43),
-		taper, tint.darkened(0.15))
-	tail.rotation.x = PI * 0.5
-	tail.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for geometry: PrimitiveMesh in [tracer_mesh, tracer_tail]:
+		var part := MeshInstance3D.new()
+		part.mesh = geometry
+		part.rotation.x = PI * 0.5
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if geometry == tracer_tail:
+			part.position.z = tracer_mesh.height * 0.4 + tracer_tail.height * 0.43
+		body.add_child(part)
 	point_projectile(body, velocity)
 	projectiles[id] = [body, velocity, 1.2 - age, weapon, null, age]
 
@@ -2791,10 +2879,13 @@ func local_fire(weapon: int, command: int, actor: Dictionary, yaw: float, pitch:
 	action_command = command
 	action_sequence = maxi(action_sequence, actor.shots_fired) + 1
 	action_clicks = 0
+	var muzzle_parent := weapons[weapon]
+	var eject_side := 1.0
 	if weapon == Equipment.DUAL:
 		dual_left = not dual_left
-		tip.x = -0.103 if dual_left else 0.103
-	var muzzle_parent := weapons[weapon]
+		muzzle_parent = muzzle_parent.get_node("LeftPistol" if dual_left else "RightPistol")
+		tip = Vector3(0, 0.023, -0.185)
+		eject_side = -1.0 if dual_left else 1.0
 	if weapon == Equipment.MG and gun_models.has(actor.mount):
 		muzzle_parent = gun_models[actor.mount]
 		tip = Vector3(0, 0.021, -1.11)
@@ -2808,9 +2899,11 @@ func local_fire(weapon: int, command: int, actor: Dictionary, yaw: float, pitch:
 	effects.append([muzzle, 0.035])
 	if weapon != Equipment.LAUNCHER and weapon != Equipment.REVOLVER:
 		var pistol := Equipment.slot_for(weapon) == 1
-		var brass := cylinder(self, muzzle_parent.to_global(Vector3(0.06, 0.04, -0.03)),
-			0.009 if pistol else 0.019, 0.035 if pistol else 0.072, Color("#b08c4b"))
-		var eject := camera.global_basis * Vector3(2.4, 2.15, 0.65)
+		var brass := MeshInstance3D.new()
+		brass.mesh = brass_meshes[pistol]
+		brass.position = muzzle_parent.to_global(Vector3(eject_side * 0.06, 0.04, -0.03))
+		add_child(brass)
+		var eject := camera.global_basis * Vector3(eject_side * 2.4, 2.15, 0.65)
 		shells.append([brass, eject, 0.42])
 	play_gun(weapon, eye_position, true)
 
@@ -2828,6 +2921,25 @@ func animate_shells(delta: float) -> void:
 		node.position += velocity * delta
 		node.rotate_object_local(Vector3(1, 0, 1).normalized(), delta * 16)
 		shell[1] = velocity
+
+# Preserve stereo direction. Use different spectral cues for floors above/below.
+func spatial_cues(source: AudioStreamPlayer3D, at: Vector3) -> void:
+	var ear := camera.global_position
+	var offset := at - ear
+	var distance := offset.length()
+	source.panning_strength = 1.65
+	var behind := camera.global_basis.z.dot(offset.normalized()) > 0.35
+	var blocked := distance < 48.0 and not Arena.world_hit(ear, at).is_equal_approx(at)
+	var floor_change := absf(offset.y) > 2.15 and absf(offset.y) > distance * 0.13
+	source.attenuation_filter_cutoff_hz = 4200.0 if behind else 10500.0
+	source.attenuation_filter_db = -12.0 if behind else -6.0
+	if blocked:
+		source.volume_db -= 6.0
+		source.attenuation_filter_cutoff_hz = 1700.0
+		source.attenuation_filter_db = -26.0
+	if floor_change:
+		source.pitch_scale *= 1.065 if offset.y > 0 else 0.93
+		source.attenuation_filter_cutoff_hz *= 1.32 if offset.y > 0 else 0.64
 
 func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 	var player: Node
@@ -2859,6 +2971,8 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 	elif recorded:
 		player.volume_db = -3.5 if local_shot else -8.5
 	player.pitch_scale = randf_range(0.989, 1.011) if recorded else randf_range(0.96, 1.04)
+	if not local_shot:
+		spatial_cues(player, at)
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()
@@ -2930,6 +3044,7 @@ func positional_sound(kind: int, at: Vector3, level: float) -> void:
 	audio.volume_db = level
 	audio.unit_size = 4
 	audio.max_distance = 55
+	spatial_cues(audio, at)
 	add_child(audio)
 	audio.finished.connect(audio.queue_free)
 	audio.play()
@@ -2954,6 +3069,8 @@ func play_handling(weapon: int, step: int, at: Vector3, local: bool) -> void:
 	player.stream = reload_sounds[weapon][step]
 	player.bus = world_audio_bus
 	player.volume_db = -16.0 if local else -25.0
+	if not local:
+		spatial_cues(player, at)
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()

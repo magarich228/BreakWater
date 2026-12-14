@@ -36,7 +36,7 @@ const ALL := 15
 const SHOT_EVENT := 16
 const CAPACITY := [30, 20, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0, 12, 30]
 const RESERVE := [150, 60, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0, 36, 90]
-const COOLDOWN := [6, 9, 42, 0, 52, 18, 6, 86, 73, 15, 11, 28, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0, 10, 6]
+const COOLDOWN := [6, 9, 42, 0, 53, 21, 6, 87, 75, 14, 7, 30, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0, 10, 6]
 const GLOCK_BURST_SIZE := 3
 const GLOCK_BURST_STEP := 3
 const GLOCK_BURST_RECOVERY := 18
@@ -47,7 +47,7 @@ const DAMAGE := [33, 25, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29
 const SPEED := [146.0, 111.0, 51.0, 0.0, 114.0, 119.0, 154.0, 205.0, 180.0, 131.0, 111.0, 138.0, 0.0, 0.0, 150.0,
 	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0, 122.0, 158.0]
 const RECOIL := [0.026, 0.024, 0.052, 0.0, 0.057, 0.039, 0.017, 0.084, 0.061,
-	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.022]
+	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.020]
 const ACCURACY := [0.011, 0.016, 0.011, 0.0, 0.011, 0.028, 0.008, 0.003,
 	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0, 0.0085, 0.010]
 const AUTOMATIC := [0, M4, M4A4, XM1014, MG, UMP, MG3]
@@ -65,7 +65,12 @@ static func automatic(weapon: int, vss_auto: bool) -> bool:
 	return weapon in AUTOMATIC or (weapon == VSS and vss_auto)
 
 static func fire_interval(weapon: int, vss_auto: bool, shots_fired: int) -> int:
-	if weapon == M4A4:
+	# Distribute fractional ticks without accumulating timing error.
+	if weapon == DUAL:
+		return 8 if shots_fired % 5 == 4 else 7
+	if weapon == DEAGLE:
+		return 14 - shots_fired % 2
+	if weapon == M4A4 or weapon == UMP:
 		# Average 5.4 ticks per shot (90 ms) without changing the project's 60 Hz simulation.
 		return [6, 5, 5, 6, 5][posmod(shots_fired, 5)]
 	return VSS_AUTO_INTERVAL if weapon == VSS and vss_auto else COOLDOWN[weapon]
@@ -100,9 +105,13 @@ static func first_weapon(loadout: Array, mask: int) -> int:
 static func equip_ticks(weapon: int) -> int:
 	if weapon in TOOLS:
 		return 17
-	if slot_for(weapon) == 1:
-		return 18
-	return 28 if weapon in SNIPERS or weapon == LAUNCHER else 23
+	match weapon:
+		M4, M4A4: return 68
+		AWP: return 76
+		REVOLVER: return 70
+		MG3, LAUNCHER: return 75
+		MG: return 0
+	return 60
 
 static func valid_loadout(loadout: Array) -> bool:
 	if loadout.size() != DEFAULT.size():
@@ -133,34 +142,29 @@ static func movement_scale(weapon: int) -> float:
 	return 1.0
 
 static func recover_kick(kick: Vector2, weapon: int) -> Vector2:
-	var decay := 0.0053 if weapon in SNIPERS else (0.0019 if weapon in AUTOMATIC else 0.0034)
-	if weapon in [DEAGLE, REVOLVER]:
-		decay = 0.0024 if kick.length_squared() > 0.0016 else 0.0045
+	var decay := clampf(float(RECOIL[weapon]) * 1.15 / maxf(12, COOLDOWN[weapon] * 0.78), 0.00145, 0.004)
 	return kick.move_toward(Vector2.ZERO, decay)
 
 static func recover_pressure(pressure: float, weapon: int) -> float:
-	return maxf(0.0, pressure - (0.013 if weapon in [DEAGLE, REVOLVER] else 0.025))
+	return maxf(0.0, pressure - 1.0 / maxf(45.0, COOLDOWN[weapon] * 2.8))
 
 static func shot_pressure(pressure: float) -> float:
-	return minf(1.0, pressure + 0.44)
+	return minf(1.0, pressure + 0.31)
 
+# One shared burst curve for prediction and authority. The first shot always starts at step 1.
 static func add_kick(kick: Vector2, weapon: int, sequence: int, aimed: bool, stance: int, pressure: float) -> Vector2:
-	var strength: float = RECOIL[weapon] * (0.76 if aimed else 1.0) * (0.81 if stance > 0 else 1.0)
-	var growth := 1.25 if weapon in [DEAGLE, REVOLVER] else (0.88 if slot_for(weapon) == 1 else 0.48)
-	strength *= 1.0 + pressure * growth
-	var sway := -0.72 if sequence % 2 == 0 else 0.72
-	if weapon != DUAL:
-		sway = sin(sequence * 0.85 + weapon * 1.71)
-	if weapon == M4A4:
-		var sweep_weight := smoothstep(0.22, 0.83, pressure)
-		sway = sin(sequence * 0.41) * lerpf(0.37, 1.34, sweep_weight)
-	var side := sway * strength * 0.48
-	return Vector2(clampf(kick.x + side, -0.084, 0.084), minf(kick.y + strength, 0.23))
+	var strength: float = RECOIL[weapon] * (0.77 if aimed else 1.0) * (0.82 if stance > 0 else 1.0)
+	var sweep := sin((sequence - 1) * 0.56) * smoothstep(0.0, 0.72, pressure)
+	var scale := clampf(float(RECOIL[weapon]) / 0.026, 0.65, 1.35)
+	var side := sweep * strength * 0.50 * scale
+	var rise := strength * (0.91 + 0.36 * pressure) * (1.0 - smoothstep(0.08, 0.21, kick.y) * 0.60)
+	return Vector2(clampf(kick.x + side, -0.074, 0.074), minf(kick.y + rise, 0.218))
 
 static func spread(weapon: int, aimed: bool, stance: int, speed: float, airborne: bool, kick: Vector2) -> float:
 	var result: float = ACCURACY[weapon] * (0.45 if aimed else 1.0)
 	result *= 0.73 if stance > 0 else 1.0
-	result += minf(speed * 0.0035, 0.027) + kick.length() * 0.11
+	var movement := smoothstep(0.45, 6.25, speed)
+	result += movement * (0.026 if slot_for(weapon) == 1 else 0.030) + kick.length() * 0.085
 	if airborne:
 		result += 0.045
 	if weapon in SNIPERS and not aimed:
@@ -170,7 +174,9 @@ static func spread(weapon: int, aimed: bool, stance: int, speed: float, airborne
 static func spread_offset(radius: float, seed_value: int) -> Vector2:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	return Vector2.from_angle(rng.randf_range(0.0, TAU)) * sqrt(rng.randf()) * radius
+	var a := Vector2.from_angle(rng.randf_range(0.0, TAU)) * sqrt(rng.randf())
+	var b := Vector2.from_angle(rng.randf_range(0.0, TAU)) * sqrt(rng.randf())
+	return (a * 0.78 + b * 0.22) * radius
 
 static func pellet_velocity(weapon: int, central: Vector3, shooter: int, command: int, index: int, shot_id: int) -> Vector3:
 	if weapon not in SHOTGUNS:

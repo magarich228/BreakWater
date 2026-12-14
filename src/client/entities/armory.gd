@@ -27,7 +27,7 @@ static func build(view: Node3D, parent: Node3D, slot: int) -> Node3D:
 			view.box(model, Vector3(0, 0.015, -0.162), Vector3(0.083, 0.064, 0.074), EDGE)
 		Equipment.DUAL:
 			for side in [-1, 1]:
-				var half := part_at(model, "LeftPistol" if side < 0 else "RightPistol", Vector3(side * 0.103, 0, 0))
+				var half := part_at(model, "LeftPistol" if side < 0 else "RightPistol", Vector3.ZERO)
 				pistol(view, half)
 				open_sights(view, half, Equipment.DUAL)
 		Equipment.REVOLVER: revolver(view, model)
@@ -66,7 +66,7 @@ static func sight_profile(slot: int) -> Vector3:
 		_: return Vector3(0.081, 0.076, -0.158)
 
 static func aim_point(model: Node3D, slot: int) -> Vector3:
-	var mount := Vector3(0.103 if slot == Equipment.DUAL else 0.0, sight_profile(slot).x, 0.0)
+	var mount := Vector3(0.0, sight_profile(slot).x, 0.0)
 	return mount * model.scale
 
 static func support_grip(slot: int) -> Vector3:
@@ -367,8 +367,8 @@ static func part_at(parent: Node3D, part_name: String, at: Vector3) -> Node3D:
 
 static func pose_reload(model: Node3D, slot: int, phase: float, empty: bool = false) -> void:
 	if slot == Equipment.DUAL:
-		pose_reload(model.get_node("LeftPistol"), 1, phase)
-		pose_reload(model.get_node("RightPistol"), 1, phase)
+		pose_reload(model.get_node("LeftPistol"), 1, clampf(phase / 0.84, 0.0, 1.0))
+		pose_reload(model.get_node("RightPistol"), 1, clampf((phase - 0.16) / 0.84, 0.0, 1.0))
 		return
 	var part := model.get_node_or_null("ReloadPart") as Node3D
 	if part == null:

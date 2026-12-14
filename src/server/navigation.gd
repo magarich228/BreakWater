@@ -42,6 +42,16 @@ static func path(from: Vector3, to: Vector3, flames: Array[Vector3] = [], prefer
 		graph.set_point_disabled(node, false)
 	return route
 
+# Build once before accepting clients. First route requests must not block active rooms.
+static func warm_up() -> void:
+	var previous := Arena.map_id
+	for index in Arena.MAP_NAMES.size():
+		Arena.select_map(index)
+		walking_graph()
+		if index == 1 and not driving_graphs.has(index):
+			driving_graphs[index] = build_driving_graph()
+	Arena.select_map(previous)
+
 static func walking_graph() -> AStar3D:
 	if not graphs.has(Arena.map_id):
 		graphs[Arena.map_id] = build() if Arena.map_id == 0 else build_ground()

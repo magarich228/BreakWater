@@ -39,10 +39,12 @@ var yaw := 0.0
 var pitch := 0.0
 var weapon_slot := 0
 var prone := false
+var jump_pressed := false
 var grenade_pressed := false
 var finished := false
 var next_feedback := 0
 var trigger_held := false
+var dual_click_until := -1
 var correction := Vector3.ZERO
 var previous_prediction := Vector3.ZERO
 var interpolation_tick := -1.0
@@ -55,6 +57,7 @@ var previous_quad: Dictionary = {}
 var quad_angle_error := Vector3.ZERO
 var rendered_quad: Dictionary = {}
 var aim_kick := Vector2.ZERO
+var pattern_step := 0
 var aim_pressure := 0.0
 var predicted_shot_count := 0
 var last_look_ms := 0
@@ -291,15 +294,17 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 			quad.pitch_rate = read.get_16() * 0.001
 			quad.roll_rate = read.get_16() * 0.001
 			quad.steer = read.get_16() * 0.001
-	if read.get_available_bytes() >= actors.size():
+	if read.get_available_bytes() >= actors.size() * 2:
 		for actor: Dictionary in actors.values():
 			actor.pressure = read.get_u8() / 255.0
+			actor.pattern_step = read.get_u8()
 	if read.get_available_bytes() >= actors.size():
 		for actor: Dictionary in actors.values():
 			actor.cycle_remaining = read.get_u8()
 	for actor: Dictionary in actors.values():
 		var supplies := read.get_u8()
 		actor.grenades_left = supplies & 3
+		actor.dual_left = bool(supplies & 16)
 		actor.supplies_left = [(supplies >> 2) & 1, (supplies >> 3) & 1]
 		actor.repair_vehicle = read.get_u8()
 	var packs := {}
@@ -331,7 +336,7 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 	reconcile(actors[own_id], ack, quads)
 	if local.cycle_remaining > 0:
 		next_feedback = maxi(next_feedback, ack + local.cycle_remaining)
-	view.sync_weapon_cycle(local.weapon, local.cycle_remaining, ack, local.shots_fired)
+	view.sync_weapon_cycle(local.weapon, local.cycle_remaining, ack, local.shots_fired, local.dual_left)
 	local.respawn_left = respawn_left
 	view.set_match_mode(mode)
 	view.update_hud(local, score, flags, winner, seconds_left, team_deaths, podium)
@@ -356,6 +361,7 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 	while not pending.is_empty() and pending.front()[0] <= ack:
 		pending.pop_front()
 	if fresh:
+		dual_click_until = -1
 		vss_auto_selected = authority.vss_auto
 		glock_burst_selected = authority.glock_burst
 		predicted_burst_left = 0
@@ -368,13 +374,15 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 		predicted_shot_count = authority.shots_fired
 		aim_kick = authority.kick
 		aim_pressure = authority.pressure
+		pattern_step = authority.pattern_step
 	else:
 		if map_id == Arena.TRENCH_MAP and authority.mount < 0 and authority.mount != local.mount:
 			yaw = authority.yaw
 			pitch = authority.pitch
 		if authority.shots_fired >= predicted_shot_count:
 			aim_kick = aim_kick.lerp(authority.kick, 0.52)
-			aim_pressure = lerpf(aim_pressure, authority.pressure, 0.6)
+			aim_pressure = authority.pressure
+			pattern_step = authority.pattern_step
 		predicted_shot_count = maxi(predicted_shot_count, authority.shots_fired)
 	local = authority.duplicate()
 	local.vss_auto = vss_auto_selected
@@ -413,10 +421,12 @@ func reset_match() -> void:
 	acknowledged_command = 0
 	sent = 0
 	last_shot = 0
+	jump_pressed = false
 	grenade_pressed = false
 	finished = false
 	next_feedback = 0
 	trigger_held = false
+	dual_click_until = -1
 	pending.clear()
 	frames.clear()
 	snapshot_tick = -1
@@ -467,6 +477,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
+	if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+			and local.weapon == Equipment.DUAL and not block_fire_until_release):
+		dual_click_until = command_id + 3 + int(local.raise_ticks)
 	if event is InputEventMouseMotion:
 		last_look_ms = Time.get_ticks_msec()
 		var sensitivity := ADS_SENSITIVITY if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else LOOK_SENSITIVITY
@@ -491,6 +504,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_4: weapon_slot = 3
 			KEY_Z: prone = not prone
 			KEY_CTRL, KEY_C: prone = false
+			KEY_SPACE: jump_pressed = true
 			KEY_G: grenade_pressed = true
 			KEY_B:
 				if supports_fire_mode and local.weapon == Equipment.VSS:
@@ -520,7 +534,7 @@ func predict() -> void:
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		block_fire_until_release = false
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and local.hp > 0:
-		var codes := [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SHIFT, KEY_CTRL, KEY_NONE, KEY_SPACE, KEY_NONE, KEY_R]
+		var codes := [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SHIFT, KEY_CTRL, KEY_NONE, KEY_NONE, KEY_NONE, KEY_R]
 		for index in range(codes.size()):
 			if codes[index] != KEY_NONE and Input.is_physical_key_pressed(codes[index]):
 				keys |= 1 << index
@@ -530,7 +544,15 @@ func predict() -> void:
 			prone = false
 		if prone:
 			keys |= Arena.PRONE
-		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not block_fire_until_release:
+		if local.weapon == Equipment.DUAL:
+			if weapon_slot != 1 or local.reload or local.equip_remaining > 0 or local.down or local.recover:
+				dual_click_until = -1
+			if command_id + 1 <= dual_click_until:
+				keys &= ~Arena.RUN
+			if command_id + 1 <= dual_click_until and command_id + 1 >= next_feedback and not trigger_held and local.raise_ticks <= 1:
+				keys |= Arena.FIRE
+				dual_click_until = -1
+		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not block_fire_until_release:
 			keys |= Arena.FIRE
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 			keys |= Arena.AIM
@@ -538,8 +560,11 @@ func predict() -> void:
 			keys |= Arena.LEAN_LEFT
 		if Input.is_physical_key_pressed(KEY_E):
 			keys |= Arena.LEAN_RIGHT
+		if jump_pressed or (local.mount > 0 and Input.is_physical_key_pressed(KEY_SPACE)):
+			keys |= Arena.JUMP
 		if grenade_pressed:
 			keys |= Arena.GRENADE
+	jump_pressed = false
 	grenade_pressed = false
 	var was_incapacitated: bool = local.down > 0 or local.recover > 0
 	previous_prediction = local.p
@@ -577,7 +602,8 @@ func predict() -> void:
 				hash(Vector3i(multiplayer.get_unique_id(), command_id, predicted_shot_count)))
 			view.local_fire(weapon, command_id, local, yaw + aim_kick.x + pattern.x, pitch + aim_kick.y + pattern.y)
 			predicted_shot_count += 1
-			aim_kick = Equipment.add_kick(aim_kick, weapon, predicted_shot_count, bool(keys & Arena.AIM), local.stance, aim_pressure)
+			pattern_step = 1 if aim_pressure <= 0.0 else pattern_step + 1
+			aim_kick = Equipment.add_kick(aim_kick, weapon, pattern_step, bool(keys & Arena.AIM), local.stance, aim_pressure)
 			aim_pressure = Equipment.shot_pressure(aim_pressure)
 		next_feedback = command_id + interval
 	if local.raise_ticks == 0:
