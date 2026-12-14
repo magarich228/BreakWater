@@ -55,7 +55,8 @@ static func build(view: Node3D) -> void:
 				view.box(view.map_root, Vector3(x, 2.1, center.z - signf(center.z) * 0.41),
 					Vector3(0.12, 4.3, 0.06), CONCRETE.darkened(0.20))
 
-static func make_terrain(view: Node3D, colors: PackedColorArray = [], stride: int = Layout.TERRAIN_STRIDE) -> void:
+static func make_terrain(view: Node3D, colors: PackedColorArray = [], stride: int = Layout.TERRAIN_STRIDE,
+		palette: Callable = Callable()) -> MeshInstance3D:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var border := int(Arena.bounds()) + 4
@@ -67,7 +68,9 @@ static func make_terrain(view: Node3D, colors: PackedColorArray = [], stride: in
 				var cz := float(corner.y)
 				var floor_y := Arena.ground(cx, cz)
 				var color := GROUND.lerp(Color("#827766"), smoothstep(5.5, 15.5, absf(cx)) * 0.40)
-				if not colors.is_empty():
+				if palette.is_valid():
+					color = palette.call(cx, cz, floor_y)
+				elif not colors.is_empty():
 					var road := Arena.Forest.road_distance(Vector2(cx, cz))
 					var growth := sin(cx * 0.33 + cz * 0.2) * cos(cz * 0.21) * 0.5 + 0.5
 					color = colors[0].lerp(colors[1], growth).lerp(colors[2], 1.0 - smoothstep(0.7, 3.2, road))
@@ -93,6 +96,7 @@ static func make_terrain(view: Node3D, colors: PackedColorArray = [], stride: in
 	trimesh.backface_collision = true
 	terrain_collision.shape = trimesh
 	floor_body.add_child(terrain_collision)
+	return floor_mesh
 
 static func solid(view: Node3D, box: AABB, color: Color) -> void:
 	view.box(view.map_root, box.get_center(), box.size, color)

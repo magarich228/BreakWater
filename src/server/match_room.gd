@@ -8,6 +8,7 @@ const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const Grenade = preload("res://src/shared/entities/grenade_flight.gd")
 const Navigation = preload("res://src/server/navigation.gd")
 const WIN_SCORE := 540
+const TRENCH_WIN_SCORE := 660
 const ROUND_TICKS := 15 * 60 * 60
 const INTERMISSION_TICKS := 9 * 60
 const PACK_LIFETIME := 2100
@@ -172,7 +173,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		if slot_mask & (1 << slot):
 			enabled.append(Equipment.selection(kit, slot))
 	var base_yaw := -1.0 if team == 0 else 2.1
-	if map_id == 0:
+	if map_id != 1:
 		base_yaw = 0.0 if team == 0 else PI
 	return {
 		p = base, v = 0.0, stance = 0, team = team, down = 0, drift = Vector2.ZERO,
@@ -220,10 +221,15 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 
 func spawn_position(id: int, team: int, spawn_choice: int = Arena.SPAWN_AUTO) -> Vector3:
 	var home: Array[Vector3] = []
-	for index in range(9):
-		var lane := posmod(id + index, 9) - 4
-		var offset := Vector3(0, 0, lane * 1.42) if map_id == 1 else Vector3(Layout.SPAWN_LANES[lane + 4], 0, 0)
-		home.append(Arena.base_spawn(team) + offset)
+	if map_id == Arena.TRENCH_MAP:
+		var spawns := Arena.Trench.home_spawns(team)
+		for index in range(spawns.size()):
+			home.append(spawns[posmod(id + index, spawns.size())])
+	else:
+		for index in range(9):
+			var lane := posmod(id + index, 9) - 4
+			var offset := Vector3(0, 0, lane * 1.42) if map_id == 1 else Vector3(Layout.SPAWN_LANES[lane + 4], 0, 0)
+			home.append(Arena.base_spawn(team) + offset)
 	if spawn_choice != Arena.SPAWN_AUTO:
 		if spawn_choice >= 0 and spawn_choice < owners.size() and owners[spawn_choice] == team:
 			var requested := best_spawn(flag_spawn_points(spawn_choice), team)
@@ -239,6 +245,8 @@ func spawn_position(id: int, team: int, spawn_choice: int = Arena.SPAWN_AUTO) ->
 	return best if best.is_finite() else home[0]
 
 func flag_spawn_points(index: int) -> Array[Vector3]:
+	if map_id == Arena.TRENCH_MAP:
+		return Arena.Trench.flag_spawns(index)
 	var result: Array[Vector3] = []
 	if map_id == 1:
 		var flag: Vector3 = Forest.FLAGS[index]
@@ -352,7 +360,7 @@ func advance() -> void:
 			if owner >= 0:
 				score[owner] += 1
 		for team in range(2):
-			if score[team] >= (780 if map_id == 1 else WIN_SCORE):
+			if score[team] >= (780 if map_id == 1 else (TRENCH_WIN_SCORE if map_id == Arena.TRENCH_MAP else WIN_SCORE)):
 				end_round(team)
 				break
 	if winner < 0 and tick - round_started >= ROUND_TICKS:
@@ -431,7 +439,7 @@ func input_for(id: int, actor: Dictionary) -> Array:
 func interact(id: int, look: Vector2) -> void:
 	Arena.select_map(map_id)
 	var actor: Dictionary = actors.get(id, {})
-	if (map_id != 1 or actor.is_empty() or actor.hp <= 0 or actor.down > 0 or actor.recover > 0
+	if (map_id == 0 or actor.is_empty() or actor.hp <= 0 or actor.down > 0 or actor.recover > 0
 			or tick - actor.last_interact < 15):
 		return
 	actor.last_interact = tick
@@ -460,10 +468,11 @@ func interact(id: int, look: Vector2) -> void:
 				nearest = score
 				picked = quad.id
 				passenger = seat_index == 1
-	for index in range(Forest.mounts.size()):
+	var mounts := Arena.gun_mounts()
+	for index in range(mounts.size()):
 		if gun_seats.has(index + 1):
 			continue
-		var at: Vector3 = Forest.mounts[index] + Vector3.UP * 1.15
+		var at: Vector3 = mounts[index] + Vector3.UP * 1.15
 		var aim := at - eye
 		var score := aim.length() * 0.35 + aim.cross(forward).length() * 2.9
 		if (aim.length() < 3.65 and score < nearest and aim.normalized().dot(forward) > 0.55
@@ -492,7 +501,10 @@ func mount_actor(id: int, actor: Dictionary, mount_id: int, seat_index: int) -> 
 		actor.p = Vehicle.seat(quad, seat_index == 1)
 	else:
 		gun_seats[-mount_id] = id
-		actor.p = Forest.mounts[-mount_id - 1]
+		actor.p = Arena.gun_mounts()[-mount_id - 1]
+		if map_id == Arena.TRENCH_MAP:
+			actor.yaw = Arena.gun_heading(-mount_id - 1)
+			actor.pitch = 0.0
 		actor.weapon = Equipment.MG
 
 func dismount(id: int, actor: Dictionary, find_exit: bool) -> void:
@@ -593,6 +605,10 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	actor.last_command_tick = tick
 	actor.yaw = cmd[1]
 	actor.pitch = cmd[2]
+	if actor.mount < 0 and map_id == Arena.TRENCH_MAP:
+		var look := Arena.clamp_gun_look(-actor.mount - 1, actor.yaw, actor.pitch)
+		actor.yaw = look.x
+		actor.pitch = look.y
 	var knocked: bool = actor.down > 0 or actor.recover > 0
 	if actor.mount == 0:
 		Arena.move(actor, keys, actor.yaw)
@@ -1395,7 +1411,7 @@ func bot_visible_sample(actor: Dictionary, from: Vector3, opponent: Dictionary, 
 
 func refresh_bot_target(id: int, actor: Dictionary, from: Vector3, sniper: bool) -> Dictionary:
 	var scan := tick % 6 == posmod(id, 6)
-	var sight_range := (79.0 if sniper else 56.0) if map_id == 1 else (43.0 if sniper else 31.0)
+	var sight_range := (79.0 if sniper else 56.0) if map_id != 0 else (43.0 if sniper else 31.0)
 	var enemy: Dictionary = actors.get(actor.target, {})
 	if not enemy.is_empty() and bot_enemy_alive(actor, actor.target, actor.bot_seen_life):
 		if from.distance_to(bot_target_point(enemy)) <= sight_range + 8.0:
@@ -1639,6 +1655,8 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 				return bot_approach_ladder(actor, top - Vector3.BACK * Arena.LADDER_LANDING, true)
 	if goal_index < locations.size() and position.distance_squared_to(point) < 121.0:
 		return bot_hold_flag(id, actor, goal_index, point)
+	if map_id == Arena.TRENCH_MAP:
+		return bot_walk(actor, point, goal_index, true)
 	if map_id == 1 and goal_index < locations.size():
 		if actor.flanking:
 			if tick < actor.flank_until and position.distance_squared_to(actor.flank) > 10.0:
@@ -1674,7 +1692,7 @@ func bot_objective(id: int, actor: Dictionary, locations: Array) -> int:
 		var securing: bool = owners[index] == actor.team
 		var under_attack := securing and progress[index] * polarity < 0.87
 		var priority := 31.0 if not securing else (39.0 if under_attack else (-1.0 if posmod(id, 4) == 0 else -13.0))
-		var rank := priority - distance * (0.32 if map_id == 1 else 0.72)
+		var rank := priority - distance * (0.32 if map_id != 0 else 0.72)
 		rank -= allied_orders[index] * 13.0
 		rank += 6.0 * sin(id * 2.17 + index * 2.43)
 		if not securing and distance < 3.2:
@@ -1787,7 +1805,8 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 		actor.nav_goal = goal_index
 		actor.nav_check = tick + 76
 		actor.nav_point = point
-		actor.path = PackedVector3Array() if close else Navigation.path(position, point)
+		var overground := map_id == Arena.TRENCH_MAP and (goal_index >= 10 or posmod(int(actor.number), 3) == 1)
+		actor.path = PackedVector3Array() if close else Navigation.path(position, point, [], overground)
 		# The nearest graph node can be behind a bot already traversing that edge.
 		if actor.path.size() > 1 and Navigation.clear_walk(position, actor.path[1]):
 			actor.path.remove_at(0)
@@ -1855,9 +1874,11 @@ func sniper_position(actor: Dictionary, flag: Vector3) -> Array:
 			actor.post_point = at
 		var at: Vector3 = actor.post_point
 		return [at, position.distance_to(at) < 1.65, false]
-	if map_id != 1:
-		var post := tactical_point(position, flag, -int(actor.number), int(tick / 490.0), true)
-		return [post, position.distance_to(post) < 2.0, false]
+	if map_id == Arena.TRENCH_MAP:
+		var side := -1.0 if flag.x < 0.0 or (is_zero_approx(flag.x) and posmod(int(actor.number), 2) == 0) else 1.0
+		var post := Vector3(51.0 * side, 0.0, 43.4 if actor.team == 0 else -43.4)
+		post.y = Arena.ground(post.x, post.z)
+		return [post, position.distance_to(post) < 1.65, false]
 	if actor.get("post_flag") != flag:
 		var best := INF
 		for ladder: Array in Forest.ladders:

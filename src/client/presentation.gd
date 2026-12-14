@@ -4,6 +4,7 @@ const Arena = preload("res://src/shared/arena.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const ConstructionSite = preload("res://src/client/maps/construction_site.gd")
 const ForestSite = preload("res://src/client/maps/forest_site.gd")
+const TrenchSite = preload("res://src/client/maps/trench_site.gd")
 const Forest = preload("res://src/shared/maps/forest_layout.gd")
 const VehicleModels = preload("res://src/client/entities/vehicle_view.gd")
 const VehiclePhysics = preload("res://src/shared/entities/vehicle_sim.gd")
@@ -50,6 +51,7 @@ var visible_quads: Dictionary = {}
 var soldier_templates: Dictionary[int, Node3D] = {}
 var third_person_material := StandardMaterial3D.new()
 var sun := DirectionalLight3D.new()
+var map_environment := Environment.new()
 var weapon_model := Node3D.new()
 var weapon_transition := WeaponTransition.new()
 var throw_gestures: Dictionary = {}
@@ -226,7 +228,7 @@ func _exit_tree() -> void:
 
 func make_world() -> void:
 	var environment := WorldEnvironment.new()
-	environment.environment = Environment.new()
+	environment.environment = map_environment
 	var sky := Sky.new()
 	var atmosphere := ProceduralSkyMaterial.new()
 	atmosphere.sky_top_color = Color("#547c91")
@@ -331,7 +333,16 @@ func load_map(id: int) -> void:
 	if map_id == id:
 		return
 	map_id = id
+	var trench := id == Arena.TRENCH_MAP
 	sun.directional_shadow_max_distance = 43.0 if id == 1 else 67.0
+	sun.light_color = Color("#d2d1c7") if trench else Color("#ffdbaf")
+	sun.light_energy = 0.79 if trench else 1.0
+	var atmosphere := map_environment.sky.sky_material as ProceduralSkyMaterial
+	atmosphere.sky_top_color = Color("#686d6b") if trench else Color("#547c91")
+	atmosphere.sky_horizon_color = Color("#a5a29a") if trench else Color("#b4bdb4")
+	map_environment.fog_enabled = trench
+	map_environment.fog_light_color = Color("#a4a19a")
+	map_environment.fog_density = 0.0024
 	if is_instance_valid(map_root):
 		remove_child(map_root)
 		map_root.queue_free()
@@ -343,10 +354,15 @@ func load_map(id: int) -> void:
 	visible_quads.clear()
 	if id == 1:
 		ForestSite.build(self)
-		for index in range(Forest.mounts.size()):
-			gun_models[-index - 1] = VehicleModels.gun(self, Forest.mounts[index])
+	elif trench:
+		TrenchSite.build(self)
 	else:
 		ConstructionSite.build(self)
+	var mounts := Arena.gun_mounts()
+	for index in range(mounts.size()):
+		var gun := VehicleModels.gun(self, mounts[index])
+		gun.rotation.y = Arena.gun_heading(index)
+		gun_models[-index - 1] = gun
 	for point: Vector3 in Arena.flags():
 		var pad := MeshInstance3D.new()
 		var ring := TorusMesh.new()
@@ -400,6 +416,8 @@ func mesh_at(parent: Node3D, at: Vector3, geometry: Mesh, color: Color) -> MeshI
 
 func overview() -> void:
 	camera.position = Vector3(56, 35, 57) if map_id == 1 else Vector3(29, 21, 31)
+	if map_id == Arena.TRENCH_MAP:
+		camera.position = Vector3(25, 30, 43)
 	camera.look_at(Vector3(4, 3.2, 1) if map_id == 1 else Vector3(0, 2.6, 0))
 	weapon_model.hide()
 
@@ -780,15 +798,18 @@ func make_deploy_interface(root: Control) -> void:
 func show_rooms(listings: Array) -> void:
 	room_list.clear()
 	for entry: Array in listings:
+		var listed_map := int(entry[5] if entry.size() > 5 else entry[4])
+		if listed_map < 0 or listed_map >= Arena.MAP_NAMES.size():
+			continue
 		var index := room_list.add_item("%s  ·  %s  ·  %d/%d  ·  %d ботов" %
-			[entry[0], Arena.MAP_NAMES[entry[4]], entry[1], Arena.MAX_ACTORS, entry[2]])
+			[entry[0], Arena.MAP_NAMES[listed_map], entry[1], Arena.MAX_ACTORS, entry[2]])
 		room_list.set_item_metadata(index, entry[0])
-	var status_text := "Открытых комнат пока нет" if listings.is_empty() else "Двойной щелчок для входа"
+	var status_text := "Открытых комнат пока нет" if room_list.item_count == 0 else "Двойной щелчок для входа"
 	room_list_status.text = status_text if get_parent().connected else "Подключитесь к серверу"
 
 func join_room(token: String) -> void:
 	if get_parent().connected:
-		get_parent().room_request.rpc_id(1, 2, token, 0, 0, 0, Arena.LOBBY_PROTOCOL)
+		get_parent().room_request.rpc_id(1, 2, token, 0, 0, Arena.MAP_NAMES.size(), Arena.LOBBY_PROTOCOL)
 
 func create_room() -> void:
 	var allowed := 0
@@ -1106,7 +1127,7 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 	var aiming := animate_first_person(local, weapon_ready, gesture, delta)
 	interaction_hint.text = ""
 	repair_bar.hide()
-	if local.hp > 0 and map_id == 1:
+	if local.hp > 0 and map_id != 0:
 		if local.ladder != 0:
 			interaction_hint.text = "W / S — вверх / вниз  ·  Space — спрыгнуть"
 		elif local.mount > 0:
@@ -1126,7 +1147,7 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 				if quad.hp > 0 and p.distance_squared_to(quad.p) < 14:
 					interaction_hint.text = "F — сесть, глядя на нужное сиденье"
 					break
-			for gun: Vector3 in Forest.mounts:
+			for gun: Vector3 in Arena.gun_mounts():
 				if p.distance_squared_to(gun) < 9:
 					interaction_hint.text = "F — занять пулемёт"
 					break

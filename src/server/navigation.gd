@@ -9,10 +9,21 @@ const LEVELS := [0.0, 3.0, 6.0]
 static var graphs: Dictionary = {}
 static var driving_graphs: Dictionary = {}
 
-static func path(from: Vector3, to: Vector3, flames: Array[Vector3] = []) -> PackedVector3Array:
+class TrenchGraph extends AStar3D:
+	var prefer_surface := false
+
+	func _compute_cost(from_id: int, to_id: int) -> float:
+		var from := get_point_position(from_id)
+		var to := get_point_position(to_id)
+		var sheltered := (from.y + to.y) * 0.5 < -1.05
+		return from.distance_to(to) * (1.72 if sheltered == prefer_surface else 1.0)
+
+static func path(from: Vector3, to: Vector3, flames: Array[Vector3] = [], prefer_surface: bool = false) -> PackedVector3Array:
 	if not graphs.has(Arena.map_id):
 		graphs[Arena.map_id] = build() if Arena.map_id == 0 else build_ground()
 	var graph: AStar3D = graphs[Arena.map_id]
+	if graph is TrenchGraph:
+		graph.prefer_surface = prefer_surface
 	if graph.get_point_count() == 0:
 		return PackedVector3Array()
 	var disabled := PackedInt64Array()
@@ -64,7 +75,7 @@ static func build_driving_graph() -> AStar3D:
 	return graph
 
 static func build_ground() -> AStar3D:
-	var nav := AStar3D.new()
+	var nav := TrenchGraph.new() if Arena.map_id == Arena.TRENCH_MAP else AStar3D.new()
 	var tiles: Dictionary = {}
 	var limit := int(Arena.bounds() / 2.0) - 1
 	for x in range(-limit, limit + 1):
@@ -84,7 +95,8 @@ static func build_ground() -> AStar3D:
 			var b := nav.get_point_position(tiles[next])
 			if absf(a.y - b.y) <= 1.25 and clear_walk(a, b):
 				nav.connect_points(tiles[tile], tiles[next])
-	link_forest_buildings(nav)
+	if Arena.map_id == 1:
+		link_forest_buildings(nav)
 	return nav
 
 static func link_forest_buildings(nav: AStar3D) -> void:
@@ -173,6 +185,18 @@ static func build() -> AStar3D:
 	return nav
 
 static func clear_walk(a: Vector3, b: Vector3) -> bool:
+	if Arena.map_id == Arena.TRENCH_MAP:
+		var last_height := a.y
+		var run := (b - a).slide(Vector3.UP).length()
+		var samples := maxi(2, ceili(run * 3.0))
+		for index in range(1, samples + 1):
+			var at := a.lerp(b, float(index) / samples)
+			at.y = Arena.ground(at.x, at.z)
+			if (absf(at.y - last_height) > run / samples * 0.79 + 0.025
+					or Arena.body_blocked(at, Arena.body_height(0))):
+				return false
+			last_height = at.y
+		return true
 	for fraction in [0.25, 0.50, 0.75]:
 		var sample := a.lerp(b, fraction)
 		var floor_y := Arena.floor_height(sample, maxf(a.y, b.y) + 0.045)

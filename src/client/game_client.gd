@@ -135,6 +135,10 @@ func _on_room_reply(code: String, token: int, message: String, allowed: int, sel
 	if code.is_empty():
 		view.set_status(message, connected)
 		return
+	if selected_map < 0 or selected_map >= Arena.MAP_NAMES.size():
+		room_request.rpc_id(1, 0, "", 0, 0, 0, 0)
+		view.set_status("Обновите клиент, чтобы играть на этой карте", connected)
+		return
 	room_code = code
 	generation = token
 	slot_mask = allowed
@@ -341,6 +345,9 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 		aim_kick = authority.kick
 		aim_pressure = authority.pressure
 	else:
+		if map_id == Arena.TRENCH_MAP and authority.mount < 0 and authority.mount != local.mount:
+			yaw = authority.yaw
+			pitch = authority.pitch
 		if authority.shots_fired >= predicted_shot_count:
 			aim_kick = aim_kick.lerp(authority.kick, 0.52)
 			aim_pressure = lerpf(aim_pressure, authority.pressure, 0.6)
@@ -442,6 +449,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if local.ladder != 0:
 			yaw = clampf(yaw, -0.92, 0.92)
 			pitch = clampf(pitch, -1.05, 0.95)
+		elif local.mount < 0 and map_id == Arena.TRENCH_MAP:
+			var look := Arena.clamp_gun_look(-local.mount - 1, yaw, pitch)
+			yaw = look.x
+			pitch = look.y
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_1: weapon_slot = 0

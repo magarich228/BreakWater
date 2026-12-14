@@ -79,8 +79,9 @@ func room_directory() -> Array:
 	for code: String in rooms:
 		var room: RefCounted = rooms[code]
 		if room.winner < 0 and room.members.size() < Arena.MAX_ACTORS:
+			# Clients released before the trench map only know indices 0 and 1.
 			listings.append([code, room.members.size(), room.actors.size() - room.members.size(),
-				roundi(room.respawn_ticks / 60.0), room.map_id])
+				roundi(room.respawn_ticks / 60.0), mini(room.map_id, 1), room.map_id])
 	return listings
 
 func broadcast_rooms() -> void:
@@ -129,6 +130,9 @@ func _on_room_request(action: int, code: String, fill: int, seconds: int, allowe
 	else:
 		return
 	var room: RefCounted = rooms[code]
+	if action == 2 and room.map_id == Arena.TRENCH_MAP and allowed <= Arena.TRENCH_MAP:
+		room_reply.rpc_id(id, "", 0, "Обновите клиент, чтобы играть на этой карте", 0, 0)
+		return
 	if room.members.size() >= Arena.MAX_ACTORS or room.winner >= 0:
 		room_reply.rpc_id(id, "", 0, "Комната заполнена или матч завершён", 0, 0)
 		return

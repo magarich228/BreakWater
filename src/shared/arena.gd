@@ -2,9 +2,11 @@ extends RefCounted
 
 const Layout = preload("res://src/shared/maps/construction_layout.gd")
 const Forest = preload("res://src/shared/maps/forest_layout.gd")
+const Trench = preload("res://src/shared/maps/trench_layout.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const Hull = preload("res://src/shared/maps/map_hull.gd")
-const MAP_NAMES := ["Недострой", "Сосновый рубеж"]
+const TRENCH_MAP := 2
+const MAP_NAMES := ["Недострой", "Сосновый рубеж", "Серая линия"]
 const LOBBY_PROTOCOL := 800
 const MAX_ACTORS := 32
 const MAX_BOTS := MAX_ACTORS - 1
@@ -53,26 +55,54 @@ static func select_map(id: int) -> void:
 	map_id = id
 	if id == 1:
 		Forest.build()
+	elif id == TRENCH_MAP:
+		Trench.build()
 	elif construction_cells.is_empty():
 		for box: AABB in Layout.solids:
 			Forest.index_box(construction_cells, box)
 
 static func bounds() -> float:
+	if map_id == TRENCH_MAP:
+		return Trench.LIMIT
 	return Forest.LIMIT if map_id == 1 else Layout.LIMIT
 
 static func flags() -> Array:
+	if map_id == TRENCH_MAP:
+		return Trench.FLAGS
 	return Forest.FLAGS if map_id == 1 else Layout.FLAGS
 
 static func base_spawn(team: int) -> Vector3:
+	if map_id == TRENCH_MAP:
+		return Trench.home(team)
 	if map_id == 1:
 		return Forest.SPAWNS[team]
 	return Vector3(0, 0, 27.1 if team == 0 else -27.6)
 
 static func obstacles(from: Vector3, to: Vector3, margin: float = 0.32) -> Array:
+	if map_id == TRENCH_MAP:
+		return Forest.boxes_between(Trench.cells, from, to, margin)
 	return Forest.nearby(from, to, margin) if map_id == 1 else Forest.boxes_between(construction_cells, from, to, margin)
 
 static func obstacle_hulls() -> Dictionary[AABB, Hull]:
+	if map_id == TRENCH_MAP:
+		return {}
 	return Forest.hulls if map_id == 1 else Layout.hulls
+
+static func gun_mounts() -> Array:
+	if map_id == TRENCH_MAP:
+		return Trench.mounts
+	return Forest.mounts if map_id == 1 else []
+
+static func gun_heading(index: int) -> float:
+	# Trench emplacements are installed in pairs facing opposite approaches.
+	return PI if map_id == TRENCH_MAP and index % 2 == 1 else 0.0
+
+static func clamp_gun_look(index: int, yaw: float, pitch: float) -> Vector2:
+	if map_id != TRENCH_MAP:
+		return Vector2(yaw, pitch)
+	var heading := gun_heading(index)
+	return Vector2(wrapf(heading + clampf(angle_difference(heading, yaw), -0.56, 0.56), -PI, PI),
+		clampf(pitch, -0.24, 0.30))
 
 static func eye(stance: int) -> float:
 	return [1.65, 1.04, 0.48][stance]
@@ -85,6 +115,8 @@ static func direction(yaw: float, pitch: float) -> Vector3:
 	return Vector3(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
 
 static func ground(x: float, z: float) -> float:
+	if map_id == TRENCH_MAP:
+		return Trench.ground(x, z)
 	return Forest.ground(x, z) if map_id == 1 else Layout.ground(x, z)
 
 static func clear_camera_ground(at: Vector3) -> Vector3:
@@ -134,6 +166,10 @@ static func body_blocked(point: Vector3, height: float, radius: float = ACTOR_RA
 	return false
 
 static func horizontal_step(from: Vector3, candidate: Vector3, can_step: bool, height: float) -> Vector3:
+	if map_id == TRENCH_MAP:
+		var rise := ground(candidate.x, candidate.z) - from.y
+		if rise > from.distance_to(candidate) * 0.78 + 0.012:
+			return from
 	if can_step:
 		var support := floor_height(candidate, from.y + STEP_HEIGHT + FLOOR_EPSILON)
 		if support <= from.y + STEP_HEIGHT + FLOOR_EPSILON:

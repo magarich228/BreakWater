@@ -93,7 +93,7 @@ func _draw() -> void:
 	else:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.032, 0.066, 0.080, 0.95))
 	var area := map_area()
-	var width := limit * 2.0 if large else (58.0 if map_id == 1 else 40.0)
+	var width := limit * 2.0 if large else (58.0 if map_id != 0 else 40.0)
 	var lower := Vector2.ONE * -limit
 	if not large:
 		lower = (player - Vector2.ONE * width * 0.5).clamp(Vector2.ONE * -limit, Vector2.ONE * (limit - width))
@@ -157,8 +157,8 @@ func draw_full_map_flags(area: Rect2, lower: Vector2, width: float) -> void:
 				draw_arc(marker, 13.0, -PI * 0.5, -PI * 0.5 + TAU * progress, 16, color, 2.0, true)
 		draw_string(ThemeDB.fallback_font, marker + Vector2(-4, 4), char(65 + index),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#111c20"))
-		if map_id == 1:
-			var title: String = Arena.Forest.BASE_NAMES[index]
+		if map_id != 0:
+			var title: String = Arena.Trench.BASE_NAMES[index] if map_id == Arena.TRENCH_MAP else Arena.Forest.BASE_NAMES[index]
 			var font := ThemeDB.fallback_font
 			var text_width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 			var label_at := marker + Vector2(16.0 if marker.x + text_width + 19.0 < area.end.x else -text_width - 16.0, 5.0)
@@ -273,6 +273,9 @@ func render_atlas() -> ImageTexture:
 			var color := Color("#253a2d").lerp(Color("#596b4a"), clampf(height / 13.0, 0.0, 1.0)) if map_id == 1 else Color("#414a4d")
 			if map_id == 1 and Arena.Forest.road_distance(world) < 2.55:
 				color = Color("#70674e")
+			elif map_id == Arena.TRENCH_MAP:
+				color = Color("#55534b").lerp(Color("#302923"), smoothstep(0.1, 1.65, -height))
+				color = color.lightened(clampf(height * 0.045, 0.0, 0.14))
 			image.fill_rect(Rect2i(x, z, 2, 2), color)
 	if map_id == 1:
 		for entry: Array in Arena.Forest.trees:
@@ -281,6 +284,12 @@ func render_atlas() -> ImageTexture:
 		for entry: Array in Arena.Forest.objects:
 			if entry[1] in ["wall", "roof", "crate", "sand"]:
 				paint_box(image, entry[0], Color("#788381"))
+	elif map_id == Arena.TRENCH_MAP:
+		for entry: Array in Arena.Trench.structures:
+			if entry[1] == "roof":
+				paint_box(image, entry[0], Color("#797b74"))
+			elif entry[1] == "sand":
+				paint_box(image, entry[0], Color("#716754"))
 	else:
 		for box: AABB in Arena.Layout.decks:
 			paint_box(image, box, Color("#617071"))
