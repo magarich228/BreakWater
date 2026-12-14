@@ -7,9 +7,10 @@ const Forest = preload("res://src/shared/maps/forest_layout.gd")
 const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const Grenade = preload("res://src/shared/entities/grenade_flight.gd")
 const Navigation = preload("res://src/server/navigation.gd")
+const Rules = preload("res://src/shared/match_rules.gd")
+const DeathmatchSpawns = preload("res://src/server/deathmatch_spawns.gd")
 const WIN_SCORE := 540
 const TRENCH_WIN_SCORE := 660
-const ROUND_TICKS := 15 * 60 * 60
 const INTERMISSION_TICKS := 9 * 60
 const PACK_LIFETIME := 2100
 const PACK_INTERVAL := 30
@@ -19,6 +20,10 @@ const BOT_GRENADE_INTERVAL := 6 * 60
 const KILL_CHAIN_TICKS := 8 * 60
 const BOT_COVER_GOAL := 30
 const BOT_SEARCH_GOAL := 31
+const BOT_HUNT_GOAL := 32
+const BOT_PACK_GOAL := 33
+const BOT_REPAIR_GOAL := 34
+const BOT_SPRAY_WEAPONS := [0, Equipment.M4, Equipment.VSS, Equipment.UMP, Equipment.MG3, Equipment.MG]
 const BURN_HITS := 5
 const BURN_INTERVAL := 36
 const BURN_DAMAGE := 10
@@ -28,12 +33,16 @@ var members: Dictionary = {}
 var owners := PackedInt32Array()
 var progress := PackedFloat32Array()
 var score := PackedInt32Array([0, 0])
+var team_deaths := PackedInt32Array([0, 0])
+var podium: Array = []
 var winner := -1
 var round_number := 1
 var round_started := 0
 var restart_at := 0
 var tick := 0
-var bot_target: int
+var player_limit: int
+var mode: int
+var round_ticks: int
 var next_bot := -1
 var shots: Array = []
 var shot_id := 0
@@ -52,8 +61,11 @@ var map_id: int
 var vehicles: Dictionary = {}
 var gun_seats: Dictionary = {}
 
-func _init(fill_to: int, seconds: int = 3, allowed: int = Equipment.ALL, chosen_map: int = 0) -> void:
-	bot_target = clampi(fill_to, 0, Arena.MAX_BOTS) + 1
+func _init(capacity: int, seconds: int = 3, allowed: int = Equipment.ALL, chosen_map: int = 0,
+		chosen_mode: int = Rules.CONQUEST, minutes: int = Rules.DEFAULT_MINUTES) -> void:
+	player_limit = clampi(capacity, 1, Arena.MAX_ACTORS)
+	mode = clampi(chosen_mode, 0, Rules.NAMES.size() - 1)
+	round_ticks = clampi(minutes, 1, Rules.MAX_MINUTES) * 60 * 60
 	slot_mask = allowed if allowed > 0 and allowed <= Equipment.ALL and (allowed & 3) != 0 else Equipment.ALL
 	respawn_ticks = clampi(seconds, 0, 30) * 60
 	map_id = clampi(chosen_map, 0, Arena.MAP_NAMES.size() - 1)
@@ -71,10 +83,10 @@ func _init(fill_to: int, seconds: int = 3, allowed: int = Equipment.ALL, chosen_
 
 func join(peer: int) -> void:
 	Arena.select_map(map_id)
-	if members.has(peer) or members.size() >= Arena.MAX_ACTORS:
+	if members.has(peer) or members.size() >= player_limit:
 		return
 	var team := smaller_team()
-	if actors.size() >= maxi(1, bot_target):
+	if actors.size() >= player_limit:
 		var replaced := find_bot(team)
 		if replaced == 0:
 			replaced = find_bot(1 - team)
@@ -95,7 +107,7 @@ func deploy(peer: int, life: int, loadout: Array, requested_team: int = -1, spaw
 			or tick < actor.respawn or not Equipment.valid_loadout(loadout) or requested_team < -1 or requested_team > 1):
 		return
 	actor.loadout = loadout.duplicate()
-	var team: int = actor.team if requested_team < 0 else requested_team
+	var team: int = actor.team if requested_team < 0 or mode == Rules.DEATHMATCH else requested_team
 	actors[peer] = spawn(peer, team, actor, spawn_choice)
 	if team != actor.team:
 		fill_bots()
@@ -118,7 +130,12 @@ func fill_bots() -> void:
 			bots[team] += 1
 		else:
 			humans[team] += 1
-	var total := maxi(bot_target, members.size())
+	var total := player_limit
+	if mode == Rules.DEATHMATCH:
+		while actors.size() < total:
+			actors[next_bot] = spawn(next_bot, 0)
+			next_bot -= 1
+		return
 	var blue := clampi(total / 2 + int(total % 2 == 1 and humans[0] > humans[1]), humans[0], total - humans[1])
 	var wanted := [blue - humans[0], total - blue - humans[1]]
 	for team in [0, 1]:
@@ -139,9 +156,11 @@ func fill_bots() -> void:
 			bots[team] += 1
 
 func smaller_team() -> int:
+	if mode == Rules.DEATHMATCH:
+		return 0
 	var balance := 0
-	for actor: Dictionary in actors.values():
-		balance += 1 if actor.team == 0 else -1
+	for peer: int in members:
+		balance += 1 if actors[peer].team == 0 else -1
 	return 0 if balance <= 0 else 1
 
 func find_bot(team: int) -> int:
@@ -168,12 +187,20 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		var utility: Array = Equipment.HAND_GRENADES
 		kit = [primary[posmod(id + floori(tick / 90.0), primary.size())], secondary[posmod(id, secondary.size())],
 			utility[posmod(-id - 1 + floori(tick / 1800.0), utility.size())], Equipment.LAUNCHER]
+		match posmod(-id - 1, 7):
+			0: kit[3] = Equipment.MED_PACK
+			1: kit[3] = Equipment.AMMO_PACK
+			2: kit[3] = Equipment.DRILL if not vehicles.is_empty() else Equipment.MED_PACK
+			3: kit[2] = Equipment.AMMO_PACK
+			4: kit[2] = Equipment.MED_PACK
 	var enabled := []
 	for slot in [2, 3]:
 		if slot_mask & (1 << slot):
 			enabled.append(Equipment.selection(kit, slot))
 	var base_yaw := -1.0 if team == 0 else 2.1
-	if map_id != 1:
+	if not Rules.uses_flags(mode):
+		base_yaw = randf_range(-PI, PI)
+	elif map_id != 1:
 		base_yaw = 0.0 if team == 0 else PI
 	return {
 		p = base, v = 0.0, stance = 0, team = team, down = 0, drift = Vector2.ZERO,
@@ -189,6 +216,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		magazines = Equipment.CAPACITY.duplicate(), reserve = Equipment.RESERVE.duplicate(), reload = 0, cooldown = 0,
 		equip_until = 0,
 		respawn = 0, waiting = false, life = old.get("life", 0) + 1, fire_held = false, shell_wait_fire = false,
+		vss_auto = old.get("vss_auto", false) if id > 0 else false,
 		path = PackedVector3Array(), nav_goal = -1, aim_after = 0, target = 0,
 		bot_ready_at = tick + posmod(id * 17, 28),
 		nav_point = Vector3.ZERO, nav_check = 0, route_epoch = -1, approach = Vector3.ZERO,
@@ -205,12 +233,15 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		fire_jump_until = 0, fire_jump_yaw = 0.0,
 		burn_left = 0, burn_at = 0, burn_source = 0,
 		bot_grenade_after = 0, flash_until = 0, flash_recover_until = 0, flash_retreat = Vector3.ZERO,
+		hunt_at = 0, hunt_point = Vector3.ZERO,
 		throw_target = 0, throw_target_life = 0,
 		air_tuck = false, ladder = 0, ladder_down = false, mount = 0, seat = 0, drive_keys = 0, last_interact = -600,
 		kick = Vector2.ZERO, pressure = 0.0, shots_fired = 0, bot_seen = Vector3.ZERO, bot_seen_tick = -1000,
 		bot_seen_id = 0, bot_seen_life = 0,
 		notice_id = 0, notice_life = 0, notice_since = 0, notice_sample = -100,
 		bot_aim_point = Vector3.ZERO, bot_aim_velocity = Vector2.ZERO,
+		spray_until = 0, spray_after = 0, spray_switch = 0, spray_panic = false,
+		support = {}, support_check = 0,
 		impact_heading = 0.0, impact_after = 0, impact_until = 0,
 		heard_heading = 0.0, heard_after = 0, heard_until = 0, heard_location = Vector3.ZERO, heard_check = 0,
 		cover_point = Vector3.ZERO, cover_yaw = 0.0, cover_until = 0, cover_check = 0, cover_settled = false, under_fire_until = 0,
@@ -220,6 +251,9 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 	}
 
 func spawn_position(id: int, team: int, spawn_choice: int = Arena.SPAWN_AUTO) -> Vector3:
+	if not Rules.uses_flags(mode):
+		var point := best_spawn(DeathmatchSpawns.sample(18), team, 18)
+		return point if point.is_finite() else Arena.base_spawn(team)
 	var home: Array[Vector3] = []
 	if map_id == Arena.TRENCH_MAP:
 		var spawns := Arena.Trench.home_spawns(team)
@@ -270,14 +304,14 @@ func best_spawn(pool: Array[Vector3], team: int, base_count: int = 0) -> Vector3
 			if actor.hp <= 0:
 				continue
 			var distance := point.distance_to(actor.p)
-			if actor.team == team:
+			if mode != Rules.DEATHMATCH and actor.team == team:
 				if distance < 1.8:
 					score_here -= 9.0
 				continue
 			if distance < 7.0:
 				score_here -= (7.0 - distance) * 13.0
 			var enemy_eye: Vector3 = Arena.sight_position(actor, actor.yaw)
-			if Arena.world_hit(enemy_eye, eye).is_equal_approx(eye):
+			if (Rules.uses_flags(mode) or distance < 52.0) and Arena.world_hit(enemy_eye, eye).is_equal_approx(eye):
 				score_here -= 72.0 if index >= base_count else 50.0
 		if score_here > best_score:
 			best = point
@@ -307,8 +341,8 @@ func enqueue(peer: int, packet: PackedByteArray) -> void:
 			continue
 		var keys := packet.decode_u16(offset + 4)
 		var yaw := packet.decode_s16(offset + 6) * PI / 32767.0
-		var pitch := clampf(packet.decode_s16(offset + 8) * PI / 32767.0, -1.45, 1.45)
-		inbox[seq] = [keys, yaw, pitch]
+		var pitch := packet.decode_s16(offset + 8)
+		inbox[seq] = [keys, yaw, Equipment.decode_pitch(pitch), absi(pitch) >= Equipment.VSS_INPUT_OFFSET]
 
 func advance() -> void:
 	Arena.select_map(map_id)
@@ -329,7 +363,8 @@ func advance() -> void:
 			continue
 		actor.kick = Equipment.recover_kick(actor.kick, actor.weapon)
 		actor.pressure = Equipment.recover_pressure(actor.pressure, actor.weapon)
-		if id < 0 and actor.throw_at > 0 and not bot_enemy_alive(actor, actor.throw_target, actor.throw_target_life):
+		if (id < 0 and actor.throw_at > 0 and actor.throw_weapon in Equipment.HAND_GRENADES
+				and not bot_enemy_alive(actor, actor.throw_target, actor.throw_target_life)):
 			actor.throw_at = 0
 			event(8, id, 0, actor.p, Vector3.ZERO)
 		if command.is_empty():
@@ -353,9 +388,9 @@ func advance() -> void:
 	update_zones()
 	update_burning()
 
-	if tick % 6 == 0:
+	if Rules.uses_flags(mode) and tick % 6 == 0:
 		update_flags()
-	if tick % 60 == 0:
+	if Rules.uses_flags(mode) and tick % 60 == 0:
 		for owner: int in owners:
 			if owner >= 0:
 				score[owner] += 1
@@ -363,12 +398,27 @@ func advance() -> void:
 			if score[team] >= (780 if map_id == 1 else (TRENCH_WIN_SCORE if map_id == Arena.TRENCH_MAP else WIN_SCORE)):
 				end_round(team)
 				break
-	if winner < 0 and tick - round_started >= ROUND_TICKS:
-		end_round(2 if score[0] == score[1] else (0 if score[0] > score[1] else 1))
+	if winner < 0 and tick - round_started >= round_ticks:
+		match mode:
+			Rules.DEATHMATCH:
+				end_round(Rules.FREE_FOR_ALL_RESULT)
+			Rules.TEAM_DEATHMATCH:
+				var order := Rules.compare_kd(score[0], team_deaths[0], score[1], team_deaths[1])
+				end_round(2 if order == 0 else (0 if order > 0 else 1))
+			_:
+				end_round(2 if score[0] == score[1] else (0 if score[0] > score[1] else 1))
 
 func end_round(result: int) -> void:
 	winner = result
 	restart_at = tick + INTERMISSION_TICKS
+	if mode == Rules.DEATHMATCH:
+		for id: int in Rules.standings(actors, false):
+			var actor: Dictionary = actors[id]
+			if actor.waiting:
+				continue
+			podium.append([id, actor.number, actor.kills, actor.deaths])
+			if podium.size() == 3:
+				break
 
 func start_next_round() -> void:
 	winner = -1
@@ -377,6 +427,8 @@ func start_next_round() -> void:
 	owners.fill(-1)
 	progress.fill(0.0)
 	score.fill(0)
+	team_deaths.fill(0)
+	podium.clear()
 	shots.clear()
 	projectiles.clear()
 	grenades.clear()
@@ -605,6 +657,8 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	actor.last_command_tick = tick
 	actor.yaw = cmd[1]
 	actor.pitch = cmd[2]
+	if id > 0 and cmd.size() > 3:
+		actor.vss_auto = cmd[3]
 	if actor.mount < 0 and map_id == Arena.TRENCH_MAP:
 		var look := Arena.clamp_gun_look(-actor.mount - 1, actor.yaw, actor.pitch)
 		actor.yaw = look.x
@@ -687,11 +741,11 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 
 	if actor.raise_ticks > 0:
 		return
-	var fire: bool = firing and (slot in Equipment.AUTOMATIC or not actor.fire_held)
+	var fire: bool = firing and (Equipment.automatic(slot, actor.vss_auto) or not actor.fire_held)
 	actor.fire_held = bool(keys & Arena.FIRE)
 	if fire and not actor.reload and tick >= actor.cooldown and actor.magazines[slot] > 0:
 		actor.magazines[slot] -= 1
-		actor.cooldown = tick + Equipment.COOLDOWN[slot]
+		actor.cooldown = tick + Equipment.fire_interval(slot, actor.vss_auto)
 		shoot(id, actor, bool(keys & Arena.AIM))
 
 func step_shotgun(id: int, actor: Dictionary, keys: int, firing: bool) -> void:
@@ -727,7 +781,7 @@ func step_shotgun(id: int, actor: Dictionary, keys: int, firing: bool) -> void:
 func shoot(id: int, actor: Dictionary, aimed: bool) -> void:
 	var eye_position := Arena.sight_position(actor, actor.yaw)
 	var weapon: int = actor.weapon
-	actor.cycle_until = tick + Equipment.COOLDOWN[weapon]
+	actor.cycle_until = tick + Equipment.fire_interval(weapon, actor.vss_auto)
 	var shells := weapon in Equipment.SHOTGUNS
 	var kick: Vector2 = actor.kick
 	var spread := Equipment.spread(weapon, aimed, actor.stance, actor.planar.length(),
@@ -869,7 +923,7 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 	var wounded_at: Vector3 = actor.p + Vector3.UP * Arena.eye(actor.stance) * 0.62
 	actor.hp = maxi(0, old_hp - amount)
 	var attacker: Dictionary = actors.get(source, {})
-	var enemy: bool = not attacker.is_empty() and attacker.team != actor.team
+	var enemy: bool = not attacker.is_empty() and source != id and (mode == Rules.DEATHMATCH or attacker.team != actor.team)
 	if enemy:
 		var recent: Array = actor.contributors.get(source, [0, -1000])
 		var accumulated := int(recent[0]) if tick - int(recent[1]) <= 600 else 0
@@ -923,6 +977,10 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 	if killed:
 		actor.burn_left = 0
 		actor.deaths += 1
+		if mode == Rules.TEAM_DEATHMATCH:
+			team_deaths[actor.team] += 1
+			if enemy:
+				score[attacker.team] += 1
 		if not attacker.is_empty():
 			attacker.kills += 1 if enemy else -1
 		if enemy:
@@ -1034,7 +1092,7 @@ func place_pack(thrown: Dictionary, at: Vector3) -> void:
 		if Arena.body_blocked(at, 0.30, 0.19):
 			return
 	var stock := MED_BUDGET if thrown.weapon == Equipment.MED_PACK else AMMO_BUDGET
-	packs.append({id = thrown.id, weapon = thrown.weapon, team = thrown.team, p = at,
+	packs.append({id = thrown.id, weapon = thrown.weapon, team = thrown.team, owner = thrown.owner, p = at,
 		stock = stock, expires = tick + PACK_LIFETIME, next = tick + PACK_INTERVAL, cursor = 0})
 	if packs.size() > 16:
 		packs.pop_front()
@@ -1052,8 +1110,10 @@ func update_packs() -> void:
 			continue
 		pack.next = tick + PACK_INTERVAL
 		for offset in range(recipients.size()):
-			var actor: Dictionary = actors[recipients[(int(pack.cursor) + offset) % recipients.size()]]
-			if actor.hp <= 0 or actor.team != pack.team or pack.stock <= 0:
+			var recipient: int = recipients[(int(pack.cursor) + offset) % recipients.size()]
+			var actor: Dictionary = actors[recipient]
+			var can_share: bool = recipient == pack.owner if mode == Rules.DEATHMATCH else actor.team == pack.team
+			if actor.hp <= 0 or not can_share or pack.stock <= 0:
 				continue
 			var feet: Vector3 = actor.p + Vector3.UP * 0.23
 			if feet.distance_squared_to(pack.p) > 10.24 or not Arena.world_hit(pack.p, feet).is_equal_approx(feet):
@@ -1371,7 +1431,7 @@ func report_gunfire(shooter: int, team: int, at: Vector3, weapon: int) -> void:
 	var radius := 26.0 if weapon in Equipment.SUPPRESSED else (71.0 if weapon in Equipment.SNIPERS else 54.0)
 	for id: int in actors:
 		var bot: Dictionary = actors[id]
-		if id >= 0 or id == shooter or bot.hp <= 0 or bot.team == team or bot.target != 0 or tick < bot.heard_check:
+		if id >= 0 or id == shooter or bot.hp <= 0 or (mode != Rules.DEATHMATCH and bot.team == team) or bot.target != 0 or tick < bot.heard_check:
 			continue
 		var ear := Arena.sight_position(bot, bot.yaw)
 		record_bot_sound(bot, ear, at, radius, 0.63, false)
@@ -1428,7 +1488,7 @@ func refresh_bot_target(id: int, actor: Dictionary, from: Vector3, sniper: bool)
 	var seen_distance := INF
 	for other: int in actors:
 		var opponent: Dictionary = actors[other]
-		if opponent.team == actor.team or opponent.hp <= 0:
+		if other == id or (mode != Rules.DEATHMATCH and opponent.team == actor.team) or opponent.hp <= 0:
 			continue
 		var point := bot_target_point(opponent)
 		var distance := from.distance_to(point)
@@ -1469,7 +1529,7 @@ func listen_for_steps(id: int, actor: Dictionary, ear: Vector3) -> void:
 	var nearest := 169.0
 	for other: int in actors:
 		var opponent: Dictionary = actors[other]
-		if other == id or opponent.team == actor.team or opponent.hp <= 0 or not opponent.sprint:
+		if other == id or (mode != Rules.DEATHMATCH and opponent.team == actor.team) or opponent.hp <= 0 or not opponent.sprint:
 			continue
 		var foot: Vector3 = opponent.p + Vector3.UP * 0.35
 		var distance := ear.distance_squared_to(foot)
@@ -1490,7 +1550,7 @@ func remember_bot_target(actor: Dictionary, enemy: Dictionary, point: Vector3, s
 
 func bot_enemy_alive(actor: Dictionary, target_id: int, life: int) -> bool:
 	var enemy: Dictionary = actors.get(target_id, {})
-	return not enemy.is_empty() and enemy.hp > 0 and enemy.life == life and enemy.team != actor.team
+	return not enemy.is_empty() and enemy.hp > 0 and enemy.life == life and (mode == Rules.DEATHMATCH or enemy.team != actor.team)
 
 func explode(grenade: Dictionary) -> void:
 	var center: Vector3 = grenade.p + Vector3.UP * 0.1
@@ -1550,8 +1610,8 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 		actor.bot_seen_id = 0
 		actor.bot_seen_tick = tick - 1000
 	var locations := Arena.flags()
-	var goal_index := bot_objective(id, actor, locations)
-	var point: Vector3 = locations[goal_index]
+	var goal_index := bot_objective(id, actor, locations) if Rules.uses_flags(mode) else BOT_HUNT_GOAL
+	var point: Vector3 = locations[goal_index] if Rules.uses_flags(mode) else hunt_point(actor)
 	if actor.mount == 0 and tick >= actor.smoke_move_after and tick < actor.smoke_move_until:
 		return bot_walk(actor, actor.smoke_goal, 25, true)
 	var primary: int = actor.loadout[0]
@@ -1561,6 +1621,15 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 	if not protection.is_empty():
 		return protection
 	if not enemy.is_empty():
+		if actor.mount == 0:
+			var hand := bot_supply_weapon(actor)
+			if (bot_low_ammo(actor, hand, 0.0)
+					and ((slot_mask & 2) == 0 or bot_low_ammo(actor, actor.loadout[1], 0.0))
+					and ((slot_mask & 1) == 0 or bot_low_ammo(actor, actor.loadout[0], 0.0))):
+				var retreat := bot_support(id, actor, true)
+				if not retreat.is_empty():
+					return retreat
+		actor.support = {}
 		actor.impact_until = 0
 		actor.heard_until = 0
 		if actor.mount > 0:
@@ -1575,9 +1644,10 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 				dismount(id, actor, true)
 			elif actor.seat == 0:
 				return bot_drive(id, actor, point)
-		var utility := bot_utility(id, actor, from, point, true)
-		if not utility.is_empty():
-			return utility
+		if tick >= actor.spray_until and from.distance_squared_to(actor.bot_aim_point) > 30.25:
+			var utility := bot_utility(id, actor, from, point, true)
+			if not utility.is_empty():
+				return utility
 		return bot_fight(id, actor, enemy, Vector3(actor.bot_aim_point) - from)
 
 	if actor.mount <= 0 and tick >= actor.impact_after and tick < actor.impact_until:
@@ -1592,7 +1662,16 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 
 	if actor.mount > 0:
 		if actor.seat == 0:
-			return bot_drive(id, actor, point)
+			var quad: Dictionary = vehicles[actor.mount]
+			if (slot_mask & 8) and actor.loadout[3] == Equipment.DRILL and quad.hp < Vehicle.MAX_HEALTH * 0.45:
+				if absf(quad.speed) > 1.1:
+					return [Arena.JUMP, yaw, pitch]
+				actor.return_quad = quad.id
+				actor.rally_after = tick + 80
+				dismount(id, actor, true)
+			else:
+				return bot_drive(id, actor, point)
+	if actor.mount > 0:
 		var ride: Dictionary = vehicles[actor.mount]
 		if ride.driver != 0 or absf(ride.speed) > 2.3:
 			return [0, yaw, pitch]
@@ -1600,6 +1679,10 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 		actor.rally_after = tick + 65
 		dismount(id, actor, true)
 	var lost_since: int = tick - actor.bot_seen_tick
+	if actor.mount == 0 and (lost_since >= 90 or actor.hp <= 28):
+		var support := bot_support(id, actor)
+		if not support.is_empty():
+			return support
 	if lost_since >= 12 and lost_since < 144:
 		var utility := bot_utility(id, actor, from, point, false)
 		if not utility.is_empty():
@@ -1618,7 +1701,7 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 			var seat_point: Vector3 = quad.p + Vector3.UP * 0.6
 			var distance := position.distance_to(quad.p)
 			var rider: Dictionary = actors.get(quad.driver, {})
-			var crew: bool = (quad.passenger == 0 and not rider.is_empty() and rider.team == actor.team
+			var crew: bool = (mode != Rules.DEATHMATCH and quad.passenger == 0 and not rider.is_empty() and rider.team == actor.team
 				and absf(quad.speed) < 3.7)
 			if (quad.hp > 0 and (quad.driver == 0 or crew) and distance < best_distance
 					and Arena.world_hit(from, seat_point).is_equal_approx(seat_point)):
@@ -1635,7 +1718,7 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 					return [0, yaw, pitch]
 				return bot_drive(id, actor, point)
 			return bot_walk(actor, parking.p, 21, best_distance > 5.2)
-	if sniper and posmod(id, 3) != 1 and posmod(tick + id * 41, 1860) < 1370:
+	if Rules.uses_flags(mode) and sniper and posmod(id, 3) != 1 and posmod(tick + id * 41, 1860) < 1370:
 		var post := sniper_position(actor, point)
 		if post[1]:
 			var view_point: Vector3 = point - position
@@ -1655,7 +1738,7 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 				return bot_approach_ladder(actor, top - Vector3.BACK * Arena.LADDER_LANDING, true)
 	if goal_index < locations.size() and position.distance_squared_to(point) < 121.0:
 		return bot_hold_flag(id, actor, goal_index, point)
-	if map_id == Arena.TRENCH_MAP:
+	if map_id == Arena.TRENCH_MAP or not Rules.uses_flags(mode):
 		return bot_walk(actor, point, goal_index, true)
 	if map_id == 1 and goal_index < locations.size():
 		if actor.flanking:
@@ -1713,6 +1796,20 @@ func bot_objective(id: int, actor: Dictionary, locations: Array) -> int:
 			actor.flanking = not Vector3(actor.flank).is_equal_approx(point)
 			actor.flank_until = tick + maxi(600, roundi(position.distance_to(actor.flank) * 23.0))
 	return selected
+
+func hunt_point(actor: Dictionary) -> Vector3:
+	if tick < actor.hunt_at and Vector3(actor.p).distance_squared_to(actor.hunt_point) > 8.0:
+		return actor.hunt_point
+	actor.hunt_at = tick + randi_range(290, 530)
+	var best := -INF
+	actor.hunt_point = actor.p
+	for point in DeathmatchSpawns.sample(12):
+		var distance := Vector3(actor.p).distance_to(point)
+		var rank := -absf(distance - 25.0) - Vector2(point.x, point.z).length() * 0.16
+		if rank > best:
+			best = rank
+			actor.hunt_point = point
+	return actor.hunt_point
 
 func forest_flank(id: int, actor: Dictionary, goal: Vector3) -> Vector3:
 	var position: Vector3 = actor.p
@@ -1805,7 +1902,8 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 		actor.nav_goal = goal_index
 		actor.nav_check = tick + 76
 		actor.nav_point = point
-		var overground := map_id == Arena.TRENCH_MAP and (goal_index >= 10 or posmod(int(actor.number), 3) == 1)
+		var overground := map_id == Arena.TRENCH_MAP and ((goal_index >= 10 and goal_index != BOT_HUNT_GOAL)
+			or posmod(int(actor.number), 3) == 1)
 		actor.path = PackedVector3Array() if close else Navigation.path(position, point, [], overground)
 		# The nearest graph node can be behind a bot already traversing that edge.
 		if actor.path.size() > 1 and Navigation.clear_walk(position, actor.path[1]):
@@ -2020,6 +2118,12 @@ func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
 	if (slot_mask & 1) == 0 or ((slot_mask & 2) != 0 and range_to_enemy < 9 and primary in Equipment.SNIPERS):
 		keys |= Arena.SIDEARM
 	var weapon: int = actor.loadout[1] if keys & Arena.SIDEARM else primary
+	if actor.mount < 0:
+		weapon = Equipment.MG
+		keys = 0
+	elif actor.magazines[weapon] + actor.reserve[weapon] == 0 and (slot_mask & 2) != 0:
+		weapon = actor.loadout[1]
+		keys |= Arena.SIDEARM
 	var firing_range := 15.0 if weapon == Equipment.NOVA else (11.0 if weapon == Equipment.XM1014
 		else (76.0 if weapon in Equipment.SNIPERS else 42.0))
 	match weapon:
@@ -2028,11 +2132,23 @@ func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
 		Equipment.MG3: firing_range = 51.0
 	if Equipment.slot_for(weapon) == 1:
 		firing_range = 31.0 if weapon in [Equipment.DEAGLE, Equipment.REVOLVER] else 21.0
+	var spray := bot_spray(id, actor, weapon, range_to_enemy)
+	if spray and not actor.spray_panic and tick >= actor.spray_switch:
+		actor.spray_switch = tick + 18
+		var alternate := bot_spray_target(id, actor, 21.0)
+		if alternate[0] != 0:
+			actor.target = alternate[0]
+			remember_bot_target(actor, actors[actor.target], alternate[1], true)
+			aim = Vector3(alternate[1]) - Arena.sight_position(actor, actor.yaw)
+			range_to_enemy = aim.length()
 	var velocity: Vector2 = actor.bot_aim_velocity
 	var travel: float = range_to_enemy / Equipment.SPEED[weapon]
 	aim += Vector3(velocity.x, 0, velocity.y) * travel * (0.83 if style != 3 else 0.55)
 	aim.y += Equipment.gravity(weapon) * travel * travel * 0.5
-	var kick: Vector2 = actor.kick * [0.86, 0.68, 0.92, 0.47][style]
+	var control: float = [0.86, 0.68, 0.92, 0.47][style]
+	if spray and actor.spray_panic:
+		control *= 0.65
+	var kick: Vector2 = actor.kick * control
 	var sway: float = sin(tick * 0.11 + id * 1.9) * [0.012, 0.021, 0.008, 0.032][style]
 	var horizontal_sway: float = cos(tick * 0.075 + id * 1.3) * [0.016, 0.026, 0.012, 0.036][style]
 	var goal := atan2(-aim.x, -aim.z) + horizontal_sway - kick.x
@@ -2044,21 +2160,23 @@ func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
 	if weapon == Equipment.MG3:
 		fire_window += 6
 	elif weapon == Equipment.VSS:
-		fire_window = mini(22, fire_window)
+		actor.vss_auto = spray or range_to_enemy < (24.0 if style == 1 or style == 3 else 11.0)
+		fire_window = mini(22 if actor.vss_auto else 16, fire_window)
 	if range_to_enemy < 5.0:
 		fire_window = maxi(fire_window, 46)
 	var precision := weapon in Equipment.SNIPERS or weapon in [Equipment.DEAGLE, Equipment.REVOLVER, Equipment.VSS]
 	var tolerance := 0.034 if precision else (0.105 if weapon in Equipment.SHOTGUNS else 0.067)
 	var vertical_error := absf(aim_pitch - pitch)
-	if (range_to_enemy <= firing_range and tick >= actor.aim_after and window < fire_window
+	if (range_to_enemy <= firing_range and tick >= actor.aim_after and (spray or window < fire_window)
 			and absf(angle_difference(yaw, goal)) < tolerance and vertical_error < tolerance * 1.65):
-		if actor.weapon in Equipment.AUTOMATIC or tick >= actor.cooldown and not actor.fire_held:
+		if Equipment.automatic(weapon, actor.vss_auto) or tick >= actor.cooldown and not actor.fire_held:
 			var eye := Arena.sight_position(actor, yaw)
 			var line := eye + Arena.direction(yaw + actor.kick.x, pitch + actor.kick.y) * range_to_enemy
 			var contact := actor_hit(id, eye, line)
 			var blocker: int = contact[0]
-			keys |= Arena.AIM
-			if (blocker == 0 or actors[blocker].team != actor.team) and bot_can_see(eye, contact[1]):
+			if not spray or not actor.spray_panic or range_to_enemy > 5.0:
+				keys |= Arena.AIM
+			if (blocker == 0 or mode == Rules.DEATHMATCH or actors[blocker].team != actor.team) and bot_can_see(eye, contact[1]):
 				keys |= Arena.FIRE
 	if (style == 0 or style == 2) and range_to_enemy > 11.0:
 		keys |= Arena.CROUCH
@@ -2082,6 +2200,192 @@ func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
 		elif range_to_enemy < 8.0 and window < 22:
 			keys |= 4 if posmod(id + floori(tick / 130.0), 2) == 0 else 8
 	return [keys, yaw, pitch]
+
+func bot_spray(id: int, actor: Dictionary, weapon: int, distance: float) -> bool:
+	if weapon not in BOT_SPRAY_WEAPONS or distance > 25.0 or actor.reload > 0 or actor.magazines[weapon] < 2:
+		actor.spray_until = 0
+		return false
+	if tick < actor.spray_until:
+		return true
+	if tick < maxi(actor.spray_after, actor.aim_after) or tick % 8 != posmod(id, 8):
+		return false
+	var style := posmod(id, 4)
+	var surprised: bool = style == 3 and distance < 7.0 and (actor.under_fire_until > tick or distance < 4.0)
+	var close: bool = style != 2 and distance < (11.0 if weapon == Equipment.UMP else 7.0)
+	var covering: bool = weapon in [Equipment.MG, Equipment.MG3] and distance < 22.0 and actor.under_fire_until > tick
+	var multiple: bool = distance < 20.0 and bot_spray_target(id, actor, 21.0)[0] != 0
+	if not (surprised or close or covering or multiple):
+		return false
+	actor.spray_panic = surprised
+	actor.spray_until = tick + (28 if surprised else (70 if covering else (54 if multiple else 37)))
+	actor.spray_after = actor.spray_until + 19 + posmod(id, 17)
+	actor.spray_switch = tick + 17
+	return true
+
+func bot_spray_target(id: int, actor: Dictionary, reach: float) -> Array:
+	var eye := Arena.sight_position(actor, actor.yaw)
+	var forward := Arena.direction(actor.yaw, 0.0)
+	var best := reach * reach
+	var result := [0, Vector3.ZERO]
+	for other: int in actors:
+		var enemy: Dictionary = actors[other]
+		if other == id or other == actor.target or enemy.hp <= 0 or (mode != Rules.DEATHMATCH and enemy.team == actor.team):
+			continue
+		var offset := bot_target_point(enemy) - eye
+		var distance := offset.length_squared()
+		if distance >= best or forward.dot(offset.slide(Vector3.UP).normalized()) < 0.87:
+			continue
+		var point := bot_visible_sample(actor, eye, enemy, false)
+		if point.is_finite():
+			best = distance
+			result = [other, point]
+	return result
+
+func bot_support(id: int, actor: Dictionary, collect_only: bool = false) -> Array:
+	var task: Dictionary = actor.support
+	var position: Vector3 = actor.p
+	if not task.is_empty() and (tick >= task.until or (collect_only and task.kind != "collect")):
+		actor.support = {}
+		task = {}
+	if task.is_empty():
+		if tick < actor.support_check:
+			return []
+		actor.support_check = tick + 38 + posmod(id, 17)
+		task = find_bot_support(id, actor, collect_only)
+		if task.is_empty():
+			return []
+		task.until = tick + (420 if task.kind == "repair" else 260)
+		actor.support = task
+	match task.kind:
+		"collect":
+			for pack: Dictionary in packs:
+				if pack.id != task.id or pack.stock <= 0 or tick >= pack.expires:
+					continue
+				var hand: int = task.hand
+				var needs: bool = actor.hp < 89 if pack.weapon == Equipment.MED_PACK else bot_low_ammo(actor, hand, 0.62)
+				if not needs:
+					break
+				var feet := position + Vector3.UP * 0.23
+				if feet.distance_squared_to(pack.p) > 8.0 or not Arena.world_hit(pack.p, feet).is_equal_approx(feet):
+					return bot_walk(actor, pack.p, BOT_PACK_GOAL, actor.hp > 30)
+				var keys := Arena.SIDEARM if hand == actor.loadout[1] else 0
+				if pack.weapon == Equipment.AMMO_PACK:
+					keys |= Arena.RELOAD
+				return [keys | Arena.CROUCH, actor.yaw, actor.pitch]
+		"drop":
+			if utility_charges(actor, task.weapon) > 0 and actor.throw_at == 0:
+				var look := position.direction_to(task.p)
+				var yaw: float = actor.yaw if look.length_squared() < 0.01 else atan2(-look.x, -look.z)
+				var heading := rotate_toward(float(actor.yaw), yaw, 0.18)
+				var keys := Arena.CROUCH
+				if absf(angle_difference(heading, yaw)) < 0.06:
+					keys |= Arena.AIM | Arena.GRENADE
+				if task.slot == 3:
+					keys |= Arena.LAUNCHER
+				return [keys, heading, -0.85]
+			if actor.throw_at > 0:
+				return [Arena.CROUCH, actor.yaw, actor.pitch]
+		"repair":
+			var quad: Dictionary = vehicles.get(task.id, {})
+			if bot_vehicle_serviceable(actor, quad, 1.0):
+				var center := Vector3(quad.p) + Vehicle.orientation(quad) * Vehicle.BODY.get_center()
+				var eye := Arena.sight_position(actor, actor.yaw)
+				var offset := center - eye
+				var heading := atan2(-offset.x, -offset.z)
+				if (offset.length() > Equipment.REPAIR_RANGE - 0.45
+						or not Arena.world_hit(eye, center).is_equal_approx(center)):
+					var approach := Vector3(quad.p) + (position - Vector3(quad.p)).slide(Vector3.UP).normalized() * 1.5
+					approach.y = Arena.floor_height(approach, center.y + 0.65)
+					return bot_walk(actor, approach, BOT_REPAIR_GOAL, false)
+				var yaw := rotate_toward(float(actor.yaw), heading, 0.10)
+				var pitch := atan2(offset.y, offset.slide(Vector3.UP).length())
+				var keys := Arena.LAUNCHER
+				if absf(angle_difference(yaw, heading)) < 0.05:
+					keys |= Arena.FIRE
+				return [keys, yaw, pitch]
+	actor.support = {}
+	return []
+
+func find_bot_support(id: int, actor: Dictionary, collect_only: bool) -> Dictionary:
+	var position: Vector3 = actor.p
+	var hand := bot_supply_weapon(actor)
+	var best := INF
+	var result := {}
+	for pack: Dictionary in packs:
+		if (pack.stock <= 0 or tick + 45 >= pack.expires or (pack.owner != id if mode == Rules.DEATHMATCH else pack.team != actor.team)):
+			continue
+		var med: bool = pack.weapon == Equipment.MED_PACK
+		if not (actor.hp <= 62 if med else bot_low_ammo(actor, hand, 0.28)):
+			continue
+		var delta: Vector3 = pack.p - position
+		var rank := delta.length_squared() * (0.6 if med and actor.hp <= 35 else 1.0)
+		if delta.length_squared() <= 144.0 and absf(delta.y) < 2.2 and rank < best:
+			best = rank
+			result = {kind = "collect", id = pack.id, hand = hand}
+	if not result.is_empty() or collect_only:
+		return result
+	for slot in [2, 3]:
+		if (slot_mask & (1 << slot)) == 0:
+			continue
+		var weapon: int = actor.loadout[slot]
+		if weapon not in Equipment.PACKS or utility_charges(actor, weapon) == 0 or bot_pack_near(id, actor, weapon):
+			continue
+		for other: int in actors:
+			var ally: Dictionary = actors[other]
+			if ally.hp <= 0 or ally.waiting or ally.mount != 0 or (other != id and (mode == Rules.DEATHMATCH or ally.team != actor.team)):
+				continue
+			var at: Vector3 = ally.p
+			var distance := position.distance_squared_to(at)
+			if distance > 18.0 or absf(position.y - at.y) > 0.85:
+				continue
+			var delta := Vector3.UP * 0.36
+			if other != id and not Arena.world_hit(position + delta, at + delta).is_equal_approx(at + delta):
+				continue
+			var needy: bool = ally.hp <= 69 if weapon == Equipment.MED_PACK else bot_low_ammo(ally, bot_supply_weapon(ally), 0.35)
+			if needy:
+				return {kind = "drop", slot = slot, weapon = weapon, p = at}
+	if (slot_mask & 8) and actor.loadout[3] == Equipment.DRILL:
+		best = 100.0
+		for quad: Dictionary in vehicles.values():
+			var distance := position.distance_squared_to(quad.p)
+			if distance < best and absf(position.y - quad.p.y) < 2.0 and bot_vehicle_serviceable(actor, quad, 0.68):
+				best = distance
+				result = {kind = "repair", id = quad.id}
+	return result
+
+func bot_supply_weapon(actor: Dictionary) -> int:
+	if (slot_mask & 1) and ((slot_mask & 2) == 0 or bot_low_ammo(actor, actor.loadout[0], 0.35)):
+		return actor.loadout[0]
+	return actor.loadout[1] if (slot_mask & 2) else actor.loadout[0]
+
+func bot_low_ammo(actor: Dictionary, weapon: int, fraction: float) -> bool:
+	if (slot_mask & (1 << Equipment.slot_for(weapon))) == 0:
+		return false
+	var rounds: int = actor.magazines[weapon] + actor.reserve[weapon]
+	return rounds <= (Equipment.CAPACITY[weapon] + Equipment.RESERVE[weapon]) * fraction
+
+func bot_pack_near(id: int, actor: Dictionary, weapon: int) -> bool:
+	for other: int in actors:
+		var ally: Dictionary = actors[other]
+		if (ally.throw_at > 0 and ally.throw_weapon == weapon and (id == other or (mode != Rules.DEATHMATCH and ally.team == actor.team))
+				and Vector3(ally.p).distance_squared_to(actor.p) < 36.0):
+			return true
+	for supplies: Array in [packs, grenades]:
+		for pack: Dictionary in supplies:
+			var friendly: bool = pack.owner == id if mode == Rules.DEATHMATCH else pack.team == actor.team
+			if (friendly and pack.weapon == weapon and pack.get("stock", 1) > 0
+					and Vector3(pack.p).distance_squared_to(actor.p) < 36.0):
+				return true
+	return false
+
+func bot_vehicle_serviceable(actor: Dictionary, quad: Dictionary, health_limit: float) -> bool:
+	if quad.is_empty() or quad.hp <= 0 or quad.hp >= Vehicle.MAX_HEALTH * health_limit or absf(quad.speed) > 1.0:
+		return false
+	for rider_id: int in [quad.driver, quad.passenger]:
+		var rider: Dictionary = actors.get(rider_id, {})
+		if not rider.is_empty() and (mode == Rules.DEATHMATCH or rider.team != actor.team):
+			return false
+	return true
 
 func bot_utility(id: int, actor: Dictionary, from: Vector3, objective: Vector3, visible: bool) -> Array:
 	if (actor.grenades_left == 0 or actor.throw_at > 0 or actor.mount != 0 or tick < actor.bot_grenade_after
@@ -2149,7 +2453,7 @@ func bot_throw_at(id: int, actor: Dictionary, from: Vector3, target: Vector3, we
 	if distance < 4.5 or distance > 39.0:
 		return []
 	var safety := 5.2 if weapon == Equipment.FRAG or weapon == Equipment.FLASH else 2.85
-	if weapon != Equipment.SMOKE and allies_near(actor.team, target, safety):
+	if weapon != Equipment.SMOKE and allies_near(id, actor.team, target, safety):
 		return []
 	var goal := atan2(-delta.x, -delta.z)
 	var yaw := rotate_toward(float(actor.yaw), goal, 0.13)
@@ -2171,14 +2475,16 @@ func bot_throw_at(id: int, actor: Dictionary, from: Vector3, target: Vector3, we
 					break
 			var impact: Vector3 = sample.p
 			var error := impact.distance_to(target)
-			if error < best and (weapon == Equipment.SMOKE or not allies_near(actor.team, impact, safety)):
+			if error < best and (weapon == Equipment.SMOKE or not allies_near(id, actor.team, impact, safety)):
 				best = error
 				result = [Arena.GRENADE | (Arena.AIM if short else 0), yaw, pitch]
 	return result
 
-func allies_near(team: int, at: Vector3, distance: float) -> bool:
-	for ally: Dictionary in actors.values():
-		if ally.hp > 0 and ally.team == team and Vector3(ally.p).distance_squared_to(at) < distance * distance:
+func allies_near(source: int, team: int, at: Vector3, distance: float) -> bool:
+	for id: int in actors:
+		var ally: Dictionary = actors[id]
+		if (ally.hp > 0 and (id == source or (mode != Rules.DEATHMATCH and ally.team == team))
+				and Vector3(ally.p).distance_squared_to(at) < distance * distance):
 			return true
 	return false
 
@@ -2272,7 +2578,7 @@ func snapshot() -> PackedByteArray:
 	out.put_u32(tick)
 	out.put_u8(winner + 1)
 	out.put_u16(round_number & 65535)
-	out.put_u16(ceili(float((restart_at - tick) if winner >= 0 else (ROUND_TICKS - tick + round_started)) / 60.0))
+	out.put_u16(ceili(float((restart_at - tick) if winner >= 0 else (round_ticks - tick + round_started)) / 60.0))
 	out.put_u16(score[0])
 	out.put_u16(score[1])
 	for index in range(owners.size()):
@@ -2293,7 +2599,7 @@ func snapshot() -> PackedByteArray:
 		out.put_u8(utility_charges(actor, actor.weapon) if throwable else actor.magazines[actor.weapon])
 		out.put_u8(0 if throwable else actor.reserve[actor.weapon])
 		out.put_u8(int(actor.reload != 0) | (int(actor.grenades_left > 0) << 1) | (int(actor.sprint) << 2)
-			| (int(actor.waiting) << 3) | (int(actor.air_tuck) << 4) | (int(actor.burn_left > 0) << 5))
+			| (int(actor.waiting) << 3) | (int(actor.air_tuck) << 4) | (int(actor.burn_left > 0) << 5) | (int(actor.vss_auto) << 6))
 		out.put_u8(clampi(int(actor.reload) - tick, 0, 255))
 		out.put_u8(clampi(int(actor.equip_until) - tick, 0, 255))
 		out.put_u8(actor.down)
@@ -2367,4 +2673,16 @@ func snapshot() -> PackedByteArray:
 		out.put_u8(pack.stock)
 		for value: float in [pack.p.x, pack.p.y, pack.p.z]:
 			out.put_16(roundi(value * 100))
+	out.put_u8(mode)
+	out.put_u16(team_deaths[0])
+	out.put_u16(team_deaths[1])
+	out.put_u8(podium.size())
+	for result: Array in podium:
+		out.put_32(result[0])
+		out.put_u16(result[1])
+		out.put_16(result[2])
+		out.put_u16(result[3])
+	if mode == Rules.DEATHMATCH:
+		for pack: Dictionary in packs:
+			out.put_32(pack.owner)
 	return out.data_array

@@ -12,19 +12,12 @@ static func shot(source: AudioStreamWAV, weapon: int) -> AudioStreamWAV:
 	var data := PackedByteArray()
 	data.resize(count * 2)
 	var filtered := 0.0
-	var suppressed := weapon in Equipment.SUPPRESSED
-	var cutoff := 0.18 if weapon == Equipment.M4 else 0.51
 	for index in range(count):
 		var time := float(index) / source.mix_rate
 		var sample := input.decode_s16(index * stride) / 32768.0
-		filtered = lerpf(filtered, sample, cutoff)
+		filtered = lerpf(filtered, sample, 0.51)
 		var value := sample
 		match weapon:
-			Equipment.M4:
-				var action := maxf(0.0, time - 0.017)
-				var thump := sin(TAU * 192.0 * time) * exp(-time * 145.0)
-				var bolt := sin(TAU * 1740.0 * action) * exp(-action * 115.0) if time >= 0.017 else 0.0
-				value = filtered * exp(-time * 23.0) * 1.24 + thump * 0.31 + bolt * 0.21
 			Equipment.UMP:
 				var crack := (sample - filtered) * exp(-time * 132.0) * 0.78
 				var body := sin(TAU * (139.0 * time - 215.0 * time * time)) * exp(-time * 66.0)
@@ -34,15 +27,14 @@ static func shot(source: AudioStreamWAV, weapon: int) -> AudioStreamWAV:
 				var belt := sin(TAU * 1690.0 * time) * exp(-time * 81.0)
 				value = sample * 0.84 + filtered * 0.19 + belt * 0.17
 		data.encode_s16(index * 2, roundi(clampf(value, -0.96, 0.96) * 32767))
-	var result := make_stream(data, source.mix_rate)
-	if suppressed:
-		result.loop_mode = AudioStreamWAV.LOOP_DISABLED
-	return result
+	return make_stream(data, source.mix_rate)
 
-static func vss_shot(close: bool) -> AudioStreamWAV:
+static func suppressed_shot(weapon: int, close: bool) -> AudioStreamWAV:
+	var vss := weapon == Equipment.VSS
+	var duration := 0.23 if vss else 0.16
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 419247
-	var frame_count := roundi(SAMPLE_RATE * 0.165)
+	rng.seed = 419247 + weapon * 233
+	var frame_count := roundi(SAMPLE_RATE * duration)
 	var data := PackedByteArray()
 	data.resize(frame_count * 2)
 	var low := 0.0
@@ -51,18 +43,20 @@ static func vss_shot(close: bool) -> AudioStreamWAV:
 	for index in range(frame_count):
 		var time := float(index) / SAMPLE_RATE
 		var white := rng.randf_range(-1.0, 1.0)
-		low = lerpf(low, white, 0.072)
-		middle = lerpf(middle, white, 0.33)
-		high = lerpf(high, white, 0.70)
-		var gas := (middle * 0.73 + low * 1.2) * exp(-time * 137.0)
-		var pop := (high - low) * exp(-time * 410.0) * 0.62
-		var vent := (middle - low) * smoothstep(0.0, 0.002, time) * exp(-time * 88.0) * 0.47
-		var metal := high - middle * 0.65
-		var action := metal * (impulse_envelope(time - 0.012, 260.0) * 0.44
-			+ impulse_envelope(time - 0.021, 395.0) * 0.20 + impulse_envelope(time - 0.037, 380.0) * 0.34)
-		var reflection := low * impulse_envelope(time - 0.036, 57.0) * (0.19 if close else 0.33)
-		var sample := gas + pop * (1.0 if close else 0.72) + vent + action * (1.0 if close else 0.18) + reflection
-		sample *= smoothstep(0.0, 0.00018, time) * (1.0 - smoothstep(0.126, 0.165, time))
+		low = lerpf(low, white, 0.063 if vss else 0.12)
+		middle = lerpf(middle, white, 0.24 if vss else 0.41)
+		high = lerpf(high, white, 0.65)
+		var opening := (middle - low) * exp(-time * (290.0 if vss else 365.0))
+		opening += (high - middle) * exp(-time * 800.0) * (0.26 if vss else 0.70)
+		var pressure := (middle * 0.39 + low * (1.7 if vss else 0.97)) * exp(-time * (91.0 if vss else 161.0))
+		var tone := sin(TAU * ((154.0 if vss else 235.0) * time - 280.0 * time * time))
+		pressure += tone * exp(-time * (109.0 if vss else 196.0)) * (0.45 if vss else 0.25)
+		var metal := high - middle * 0.82
+		var action := tap(time - (0.017 if vss else 0.008), metal, 1430.0 if vss else 2240.0, 0.54)
+		action += tap(time - (0.035 if vss else 0.023), metal, 1095.0 if vss else 1710.0, 0.34)
+		var reflection := low * impulse_envelope(time - (0.047 if vss else 0.033), 43.0) * (0.31 if close else 0.83)
+		var sample := pressure + opening * (0.96 if close else 0.48) + action * (1.0 if close else 0.14) + reflection
+		sample *= smoothstep(0.0, 0.00016, time) * (1.0 - smoothstep(duration - 0.052, duration, time))
 		data.encode_s16(index * 2, roundi(tanh(sample) * 32100.0))
 	return make_stream(data, SAMPLE_RATE)
 

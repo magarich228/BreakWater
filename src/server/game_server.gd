@@ -3,6 +3,7 @@ extends "res://src/shared/net_endpoint.gd"
 const Arena = preload("res://src/shared/arena.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const MatchRoom = preload("res://src/server/match_room.gd")
+const Rules = preload("res://src/shared/match_rules.gd")
 const UpdateServer = preload("res://src/server/update_server.gd")
 const PORT := 28740
 const MAX_ROOMS := 8
@@ -78,10 +79,10 @@ func room_directory() -> Array:
 	var listings := []
 	for code: String in rooms:
 		var room: RefCounted = rooms[code]
-		if room.winner < 0 and room.members.size() < Arena.MAX_ACTORS:
+		if room.winner < 0 and room.members.size() < room.player_limit:
 			# Clients released before the trench map only know indices 0 and 1.
 			listings.append([code, room.members.size(), room.actors.size() - room.members.size(),
-				roundi(room.respawn_ticks / 60.0), mini(room.map_id, 1), room.map_id])
+				roundi(room.respawn_ticks / 60.0), mini(room.map_id, 1), room.map_id, room.mode, room.player_limit])
 	return listings
 
 func broadcast_rooms() -> void:
@@ -120,8 +121,19 @@ func _on_room_request(action: int, code: String, fill: int, seconds: int, allowe
 			return
 		if selected_map < 0 or selected_map >= Arena.MAP_NAMES.size():
 			return
+		var mode := Rules.CONQUEST
+		var minutes := Rules.DEFAULT_MINUTES
+		if not code.is_empty():
+			var settings := code.split(":", false, 2) if code.length() <= 5 else PackedStringArray()
+			if (settings.size() != 2 or not settings[0].is_valid_int() or not settings[1].is_valid_int()
+					or settings[0].to_int() not in range(Rules.NAMES.size())
+					or settings[1].to_int() < 1 or settings[1].to_int() > Rules.MAX_MINUTES):
+				room_reply.rpc_id(id, "", 0, "Некорректный режим или длительность матча", 0, 0)
+				return
+			mode = settings[0].to_int()
+			minutes = settings[1].to_int()
 		code = make_code()
-		rooms[code] = MatchRoom.new(fill, seconds, allowed, selected_map)
+		rooms[code] = MatchRoom.new(clampi(fill, 0, Arena.MAX_BOTS) + 1, seconds, allowed, selected_map, mode, minutes)
 	elif action == 2:
 		code = code.strip_edges().to_upper()
 		if code.length() != 5 or not rooms.has(code):
@@ -130,10 +142,13 @@ func _on_room_request(action: int, code: String, fill: int, seconds: int, allowe
 	else:
 		return
 	var room: RefCounted = rooms[code]
+	if action == 2 and room.mode != Rules.CONQUEST and allowed < Rules.JOIN_CAPABILITY:
+		room_reply.rpc_id(id, "", 0, "Обновите клиент, чтобы играть в этом режиме", 0, 0)
+		return
 	if action == 2 and room.map_id == Arena.TRENCH_MAP and allowed <= Arena.TRENCH_MAP:
 		room_reply.rpc_id(id, "", 0, "Обновите клиент, чтобы играть на этой карте", 0, 0)
 		return
-	if room.members.size() >= Arena.MAX_ACTORS or room.winner >= 0:
+	if room.members.size() >= room.player_limit or room.winner >= 0:
 		room_reply.rpc_id(id, "", 0, "Комната заполнена или матч завершён", 0, 0)
 		return
 	generation += 1

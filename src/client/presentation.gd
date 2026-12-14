@@ -1,6 +1,7 @@
 extends Node3D
 
 const Arena = preload("res://src/shared/arena.gd")
+const Rules = preload("res://src/shared/match_rules.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const ConstructionSite = preload("res://src/client/maps/construction_site.gd")
 const ForestSite = preload("res://src/client/maps/forest_site.gd")
@@ -44,6 +45,10 @@ var camera := Camera3D.new()
 var map_root: Node3D
 var map_id := -1
 var map_picker := OptionButton.new()
+var mode_picker := OptionButton.new()
+var round_minutes := SpinBox.new()
+var match_mode := Rules.CONQUEST
+var flag_markers: Node3D
 var quad_models: Dictionary = {}
 var gun_models: Dictionary = {}
 var interaction_hint := Label.new()
@@ -82,7 +87,7 @@ var minimap := TacticalMap.new()
 var full_map := TacticalMap.new()
 var tactical_open := false
 var gun_sounds: Dictionary = {}
-var distant_vss: AudioStreamWAV
+var distant_suppressed: Dictionary[int, AudioStreamWAV] = {}
 var reload_sounds: Dictionary = {}
 var world_audio_bus: StringName
 var flash_filter := AudioEffectLowPassFilter.new()
@@ -142,7 +147,7 @@ var ping_label := Label.new()
 var address := LineEdit.new()
 var port := SpinBox.new()
 var code := LineEdit.new()
-var bot_fill := SpinBox.new()
+var player_limit := SpinBox.new()
 var respawn_seconds := SpinBox.new()
 var slot_checks: Array[CheckBox] = []
 var room_list := ItemList.new()
@@ -201,7 +206,8 @@ func _ready() -> void:
 	pellet_mesh.material = pellet_material
 	for kind in range(12):
 		sounds.append(make_sound(kind))
-	distant_vss = WeaponAudio.vss_shot(false)
+	for weapon: int in Equipment.SUPPRESSED:
+		distant_suppressed[weapon] = WeaponAudio.suppressed_shot(weapon, false)
 	for weapon in range(Equipment.NAMES.size()):
 		if weapon not in Equipment.TOOLS:
 			gun_sounds[weapon] = make_gun_sound(weapon)
@@ -363,6 +369,9 @@ func load_map(id: int) -> void:
 		var gun := VehicleModels.gun(self, mounts[index])
 		gun.rotation.y = Arena.gun_heading(index)
 		gun_models[-index - 1] = gun
+	flag_markers = Node3D.new()
+	flag_markers.visible = Rules.uses_flags(match_mode)
+	map_root.add_child(flag_markers)
 	for point: Vector3 in Arena.flags():
 		var pad := MeshInstance3D.new()
 		var ring := TorusMesh.new()
@@ -371,16 +380,16 @@ func load_map(id: int) -> void:
 		pad.mesh = ring
 		pad.material_override = material(Color("#d1a96c"))
 		pad.position = point + Vector3.UP * 0.075
-		map_root.add_child(pad)
-		box(map_root, point + Vector3.UP * 1.04, Vector3(0.06, 2.08, 0.06), Color("#273f44"))
-		flags.append(box(map_root, point + Vector3(0.44, 1.91, 0), Vector3(0.86, 0.48, 0.07), NEUTRAL))
+		flag_markers.add_child(pad)
+		box(flag_markers, point + Vector3.UP * 1.04, Vector3(0.06, 2.08, 0.06), Color("#273f44"))
+		flags.append(box(flag_markers, point + Vector3(0.44, 1.91, 0), Vector3(0.86, 0.48, 0.07), NEUTRAL))
 		var letter := Label3D.new()
 		letter.text = char(64 + flags.size())
 		letter.position = point + Vector3.UP * 2.40
 		letter.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		letter.font_size = 60
 		letter.pixel_size = 0.012
-		map_root.add_child(letter)
+		flag_markers.add_child(letter)
 
 func material(color: Color) -> StandardMaterial3D:
 	var result := StandardMaterial3D.new()
@@ -491,20 +500,34 @@ func make_interface() -> void:
 	status.custom_minimum_size.y = 42
 	lobby.add_child(status)
 	lobby.add_child(HSeparator.new())
-	lobby.add_child(label("Ботов при одном игроке"))
-	bot_fill.min_value = 0
-	bot_fill.max_value = Arena.MAX_BOTS
-	bot_fill.value = 7
-	lobby.add_child(bot_fill)
-	lobby.add_child(label("Задержка респавна, сек."))
+	var settings := GridContainer.new()
+	settings.columns = 2
+	settings.add_theme_constant_override("h_separation", 12)
+	lobby.add_child(settings)
+	settings.add_child(label("Участников с ботами"))
+	player_limit.min_value = 1
+	player_limit.max_value = Arena.MAX_ACTORS
+	player_limit.value = 8
+	player_limit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings.add_child(player_limit)
+	settings.add_child(label("Раунд, мин."))
+	round_minutes.min_value = 1
+	round_minutes.max_value = Rules.MAX_MINUTES
+	round_minutes.value = Rules.DEFAULT_MINUTES
+	settings.add_child(round_minutes)
+	settings.add_child(label("Респавн, сек."))
 	respawn_seconds.min_value = 0
 	respawn_seconds.max_value = 30
 	respawn_seconds.value = 3
-	lobby.add_child(respawn_seconds)
-	lobby.add_child(label("Карта"))
+	settings.add_child(respawn_seconds)
+	settings.add_child(label("Карта"))
 	for map_name: String in Arena.MAP_NAMES:
 		map_picker.add_item(map_name)
-	lobby.add_child(map_picker)
+	settings.add_child(map_picker)
+	settings.add_child(label("Режим"))
+	for mode_name: String in Rules.NAMES:
+		mode_picker.add_item(mode_name)
+	settings.add_child(mode_picker)
 	var slot_grid := GridContainer.new()
 	slot_grid.columns = 2
 	lobby.add_child(slot_grid)
@@ -719,13 +742,7 @@ func make_scoreboard() -> void:
 	scoreboard.hide()
 
 func update_scoreboard(actors: Dictionary, own: int) -> void:
-	var order := actors.keys()
-	order.sort_custom(func(a: int, b: int) -> bool:
-		if actors[a].team != actors[b].team:
-			return actors[a].team < actors[b].team
-		if actors[a].kills != actors[b].kills:
-			return actors[a].kills > actors[b].kills
-		return actors[a].number < actors[b].number)
+	var order := Rules.standings(actors, match_mode != Rules.DEATHMATCH, match_mode != Rules.CONQUEST)
 	for index in range(score_rows.size()):
 		var row: Array = score_rows[index]
 		row[0].visible = index < order.size()
@@ -734,8 +751,9 @@ func update_scoreboard(actors: Dictionary, own: int) -> void:
 		var id: int = order[index]
 		var actor: Dictionary = actors[id]
 		var cells: Array = row[1]
-		cells[0].text = "%s%s %02d" % ["• " if id == own else "", "Бот" if id < 0 else "Боец", actor.number]
-		cells[0].modulate = TEAM_COLORS[actor.team]
+		var rank := "%d. " % (index + 1) if match_mode == Rules.DEATHMATCH else ""
+		cells[0].text = "%s%s%s %02d" % [rank, "• " if id == own else "", "Бот" if id < 0 else "Боец", actor.number]
+		cells[0].modulate = (Color.WHITE if id == own else NEUTRAL) if match_mode == Rules.DEATHMATCH else TEAM_COLORS[actor.team]
 		cells[1].text = str(actor.kills)
 		cells[2].text = str(actor.deaths)
 		cells[3].text = str(actor.assists)
@@ -776,7 +794,7 @@ func make_deploy_interface(root: Control) -> void:
 	var kit := VBoxContainer.new()
 	kit.custom_minimum_size.x = 250
 	deploy_panel.add_child(kit)
-	kit.add_child(label("Команда при высадке"))
+	team_picker.tooltip_text = "Команда при высадке"
 	team_picker.add_item("Текущая команда")
 	team_picker.add_item("Синие", 10)
 	team_picker.add_item("Красные", 11)
@@ -801,15 +819,18 @@ func show_rooms(listings: Array) -> void:
 		var listed_map := int(entry[5] if entry.size() > 5 else entry[4])
 		if listed_map < 0 or listed_map >= Arena.MAP_NAMES.size():
 			continue
-		var index := room_list.add_item("%s  ·  %s  ·  %d/%d  ·  %d ботов" %
-			[entry[0], Arena.MAP_NAMES[listed_map], entry[1], Arena.MAX_ACTORS, entry[2]])
+		var mode := clampi(int(entry[6]), 0, Rules.NAMES.size() - 1) if entry.size() > 6 else Rules.CONQUEST
+		var capacity := int(entry[7]) if entry.size() > 7 else Arena.MAX_ACTORS
+		var index := room_list.add_item("%s · %s · %s · %d/%d" %
+			[entry[0], Arena.MAP_NAMES[listed_map], Rules.SHORT_NAMES[mode], entry[1], capacity])
+		room_list.set_item_tooltip(index, "%s · %d игроков · %d ботов" % [Rules.NAMES[mode], entry[1], entry[2]])
 		room_list.set_item_metadata(index, entry[0])
 	var status_text := "Открытых комнат пока нет" if room_list.item_count == 0 else "Двойной щелчок для входа"
 	room_list_status.text = status_text if get_parent().connected else "Подключитесь к серверу"
 
 func join_room(token: String) -> void:
 	if get_parent().connected:
-		get_parent().room_request.rpc_id(1, 2, token, 0, 0, Arena.MAP_NAMES.size(), Arena.LOBBY_PROTOCOL)
+		get_parent().room_request.rpc_id(1, 2, token, 0, 0, Rules.JOIN_CAPABILITY, Arena.LOBBY_PROTOCOL)
 
 func create_room() -> void:
 	var allowed := 0
@@ -819,7 +840,8 @@ func create_room() -> void:
 	if (allowed & 3) == 0:
 		status.text = "Включите основное или второе оружие"
 		return
-	get_parent().room_request.rpc_id(1, 1, "", int(bot_fill.value), int(respawn_seconds.value), allowed,
+	var settings := "%d:%d" % [mode_picker.selected, int(round_minutes.value)]
+	get_parent().room_request.rpc_id(1, 1, settings, int(player_limit.value) - 1, int(respawn_seconds.value), allowed,
 		Arena.LOBBY_PROTOCOL + map_picker.selected)
 
 func selected_loadout() -> Array:
@@ -829,10 +851,12 @@ func selected_loadout() -> Array:
 	return kit
 
 func selected_team() -> int:
+	if match_mode == Rules.DEATHMATCH:
+		return -1
 	return -1 if team_picker.selected <= 0 else team_picker.get_selected_id() - 10
 
 func selected_spawn() -> int:
-	return spawn_choice
+	return spawn_choice if Rules.uses_flags(match_mode) else Arena.SPAWN_AUTO
 
 func choose_spawn(point: int) -> void:
 	spawn_choice = point
@@ -843,7 +867,7 @@ func sync_spawn_selection() -> void:
 	var team := deploy_team if picked_team < 0 else picked_team
 	if spawn_choice >= 0 and not full_map.flag_available(spawn_choice, team):
 		spawn_choice = Arena.SPAWN_BASE
-	full_map.set_spawn_mode(team if awaiting_deploy and tactical_open else -1, spawn_choice)
+	full_map.set_spawn_mode(team if awaiting_deploy and tactical_open and Rules.uses_flags(match_mode) else -1, spawn_choice)
 	var site := ""
 	if spawn_choice >= 0:
 		site = "Флаг " + char(65 + spawn_choice)
@@ -902,6 +926,7 @@ func enter_room(token: String, allowed: int, kit: Array, selected_map: int) -> v
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func leave_room() -> void:
+	set_match_mode(Rules.CONQUEST)
 	action_command = 0
 	action_weapon = -1
 	action_sequence = 0
@@ -1006,27 +1031,46 @@ func toggle_pause() -> void:
 		deploy_panel.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if pause_panel.visible or awaiting_deploy else Input.MOUSE_MODE_CAPTURED
 
-func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: int, seconds_left: int) -> void:
+func set_match_mode(mode: int) -> void:
+	if mode == match_mode:
+		return
+	match_mode = mode
+	if is_instance_valid(flag_markers):
+		flag_markers.visible = Rules.uses_flags(mode)
+	minimap.show_flags = Rules.uses_flags(mode)
+	full_map.show_flags = Rules.uses_flags(mode)
+	minimap.show_allies = mode != Rules.DEATHMATCH
+	full_map.show_allies = mode != Rules.DEATHMATCH
+	if not get_parent().room_code.is_empty():
+		room_label.text = "%s · %s · %s" % [Arena.MAP_NAMES[map_id], Rules.NAMES[mode], get_parent().room_code]
+	team_picker.visible = mode != Rules.DEATHMATCH
+	team_button.visible = awaiting_deploy and mode != Rules.DEATHMATCH
+	spawn_map_button.visible = awaiting_deploy and Rules.uses_flags(mode)
+	sync_spawn_selection()
+
+func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: int, seconds_left: int,
+		team_deaths: Vector2i, podium: Array) -> void:
 	minimap.objectives = objectives
 	full_map.objectives = objectives
 	deploy_team = actor.team
 	team_picker.set_item_text(0, "Текущая · " + ("Синие" if actor.team == 0 else "Красные"))
-	scores.text = "%d   /   %d    %02d:%02d" % [score.x, score.y, floori(seconds_left / 60.0), seconds_left % 60]
+	var clock := "%02d:%02d" % [floori(seconds_left / 60.0), seconds_left % 60]
+	match match_mode:
+		Rules.DEATHMATCH:
+			scores.text = "%d У / %d С    %s" % [actor.kills, actor.deaths, clock]
+		Rules.TEAM_DEATHMATCH:
+			scores.text = "%d:%d    %s    %d:%d" % [score.x, team_deaths.x, clock, score.y, team_deaths.y]
+		_:
+			scores.text = "%d   /   %d    %s" % [score.x, score.y, clock]
 	health_label.text = "%d HP" % actor.hp
-	health_label.modulate = TEAM_COLORS[actor.team]
-	var name_text: String = Equipment.NAMES[actor.weapon]
-	var ammo_text := str(actor.ammo) if actor.weapon in Equipment.THROWN else "%d / %d" % [actor.ammo, actor.reserve]
-	if actor.weapon == Equipment.DRILL:
-		ammo_text = "ЛКМ — ремонт"
-	if actor.reload:
-		ammo_text = "перезарядка"
-	weapon_label.text = "%s   %s   ·   Гранаты %d" % [name_text, ammo_text, actor.grenades_left]
+	health_label.modulate = Color.WHITE if match_mode == Rules.DEATHMATCH else TEAM_COLORS[actor.team]
+	update_weapon_label(actor)
 	var ready_menu: bool = actor.hp <= 0 and winner < 0
 	if awaiting_deploy != ready_menu:
 		awaiting_deploy = ready_menu
 		deploy_button.visible = ready_menu
-		team_button.visible = ready_menu
-		spawn_map_button.visible = ready_menu
+		team_button.visible = ready_menu and match_mode != Rules.DEATHMATCH
+		spawn_map_button.visible = ready_menu and Rules.uses_flags(match_mode)
 		spawn_now_button.visible = ready_menu
 		spawn_choice = Arena.SPAWN_AUTO
 		if not ready_menu and tactical_open:
@@ -1037,17 +1081,27 @@ func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: i
 		spawn_now_button.disabled = actor.respawn_left > 0
 		sync_spawn_selection()
 	middle.text = ""
-	if winner >= 0:
+	if winner == Rules.FREE_FOR_ALL_RESULT:
+		var results := PackedStringArray(["ИТОГИ МАТЧА"])
+		for result: Array in podium:
+			results.append("%d. %s %02d · %.2f К/Д" % [results.size(), "Бот" if result[0] < 0 else "Боец",
+				result[1], float(result[2]) / maxi(1, result[3])])
+		results.append("Следующий раунд через %d с" % seconds_left)
+		middle.text = "\n".join(results)
+	elif winner >= 0:
 		var result := "НИЧЬЯ" if winner == 2 else ("ПОБЕДА" if winner == actor.team else "ПОРАЖЕНИЕ")
 		middle.text = "%s\nСледующий раунд через %d с" % [result, seconds_left]
 	elif actor.hp <= 0:
-		middle.text = ("Выберите точку или нажмите «Высадиться»" if tactical_open else "ЛКМ — высадиться · M — выбор точки") if actor.respawn_left == 0 else "Высадка через %.1f с" % (actor.respawn_left / 60.0)
+		var prompt := "ЛКМ — высадиться"
+		if Rules.uses_flags(match_mode):
+			prompt = "Выберите точку или нажмите «Высадиться»" if tactical_open else "ЛКМ — высадиться · M — выбор точки"
+		middle.text = prompt if actor.respawn_left == 0 else "Высадка через %.1f с" % (actor.respawn_left / 60.0)
 	elif actor.down > 0:
 		middle.text = "Оглушён" if actor.quiet_ticks >= Arena.SETTLE_START else "Сбит с ног"
 	elif actor.recover > 0:
 		middle.text = "Подъём"
 	for index in range(objective_labels.size()):
-		objective_labels[index].visible = index < objectives.size()
+		objective_labels[index].visible = Rules.uses_flags(match_mode) and index < objectives.size()
 	for index in range(objectives.size()):
 		var objective: Array = objectives[index]
 		var team: int = objective[0]
@@ -1056,6 +1110,17 @@ func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: i
 		var indicator := objective_labels[index]
 		indicator.text = "%s %02d%%" % [char(65 + index), roundi(absf(objective[1]) * 100)]
 		indicator.modulate = color
+
+func update_weapon_label(actor: Dictionary) -> void:
+	var name_text: String = Equipment.NAMES[actor.weapon]
+	if actor.weapon == Equipment.VSS and get_parent().supports_fire_mode:
+		name_text += " · %s [B]" % ("Авто" if actor.vss_auto else "Одиночный")
+	var ammo_text := str(actor.ammo) if actor.weapon in Equipment.THROWN else "%d / %d" % [actor.ammo, actor.reserve]
+	if actor.weapon == Equipment.DRILL:
+		ammo_text = "ЛКМ — ремонт"
+	if actor.reload:
+		ammo_text = "перезарядка"
+	weapon_label.text = "%s   %s   ·   Гранаты %d" % [name_text, ammo_text, actor.grenades_left]
 
 func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 		previous: Dictionary, next: Dictionary, blend: float, own: int, delta: float) -> void:
@@ -1183,6 +1248,8 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 		if before.life != actor.life:
 			before = actor
 		var pose := actor.duplicate()
+		if match_mode == Rules.DEATHMATCH:
+			pose.team = 1
 		pose.pitch = lerpf(before.pitch, actor.pitch, blend)
 		var model := render_soldier(id, pose, before.p.lerp(actor.p, blend),
 			lerp_angle(before.yaw, actor.yaw, blend), delta)
@@ -2116,7 +2183,7 @@ func sync_packs(packs: Dictionary, team: int) -> void:
 			body.add_child(marker)
 			pack_models[id] = body
 		var label := pack_models[id].get_node("Stock") as Label3D
-		label.visible = team == supply.team
+		label.visible = supply.get("owner", 0) == multiplayer.get_unique_id() if match_mode == Rules.DEATHMATCH else team == supply.team
 		label.modulate = TEAM_COLORS[supply.team].lightened(0.35)
 		label.text = ("Аптечка · %d HP" if supply.weapon == Equipment.MED_PACK else "Боеприпасы · %d ед.") % supply.stock
 	for id: int in pack_models.keys():
@@ -2745,19 +2812,19 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 		spatial.unit_size = 9
 		spatial.max_distance = 51 if weapon in Equipment.SUPPRESSED else 88
 		player = spatial
-	player.stream = distant_vss if weapon == Equipment.VSS and not local_shot else gun_sounds[weapon]
+	player.stream = distant_suppressed.get(weapon, gun_sounds[weapon]) if not local_shot else gun_sounds[weapon]
 	player.bus = world_audio_bus
 	player.volume_db = (-12.0 if local_shot else -17.0) if weapon in Equipment.SUPPRESSED else (-7.0 if local_shot else -10.0)
 	if weapon == Equipment.VSS:
-		player.volume_db = -10.0 if local_shot else -18.0
+		player.volume_db = -8.0 if local_shot else -15.0
 	player.pitch_scale = randf_range(0.96, 1.04)
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()
 
 func make_gun_sound(weapon: int) -> AudioStreamWAV:
-	if weapon == Equipment.VSS:
-		return WeaponAudio.vss_shot(true)
+	if weapon in Equipment.SUPPRESSED:
+		return WeaponAudio.suppressed_shot(weapon, true)
 	var recording := "res://audio/shot_%s.wav" % GUN_RECORDINGS[weapon]
 	var source: AudioStreamWAV
 	if ResourceLoader.exists(recording):
@@ -2765,7 +2832,7 @@ func make_gun_sound(weapon: int) -> AudioStreamWAV:
 	elif FileAccess.file_exists(recording):
 		source = AudioStreamWAV.load_from_file(recording)
 	if source != null:
-		if weapon in Equipment.SUPPRESSED or weapon in [Equipment.UMP, Equipment.MG3]:
+		if weapon in [Equipment.UMP, Equipment.MG3]:
 			return WeaponAudio.shot(source, weapon)
 		return source
 	if weapon < 3:

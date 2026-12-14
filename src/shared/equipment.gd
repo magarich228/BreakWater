@@ -33,7 +33,9 @@ const ALL := 15
 const SHOT_EVENT := 16
 const CAPACITY := [30, 12, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0]
 const RESERVE := [150, 48, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0]
-const COOLDOWN := [6, 12, 42, 0, 52, 18, 6, 86, 73, 15, 11, 28, 0, 0, 5, 20, 6, 4, 0, 0, 0, 0]
+const COOLDOWN := [6, 12, 42, 0, 52, 18, 6, 86, 73, 15, 11, 28, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0]
+const VSS_AUTO_INTERVAL := 6
+const VSS_INPUT_OFFSET := 16384
 const RELOAD := [105, 72, 188, 0, 33, 30, 115, 176, 154, 105, 130, 131, 0, 0, 184, 116, 100, 242, 0, 0, 0, 0]
 const DAMAGE := [33, 26, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29, 28, 0, 0, 0, 0]
 const SPEED := [146.0, 111.0, 51.0, 0.0, 114.0, 119.0, 154.0, 205.0, 180.0, 131.0, 111.0, 138.0, 0.0, 0.0, 150.0,
@@ -52,6 +54,23 @@ const PACKS := [AMMO_PACK, MED_PACK]
 const THROWN := [FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK]
 const TOOLS := [FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK, DRILL]
 const SUPPRESSED := [M4, VSS]
+
+static func automatic(weapon: int, vss_auto: bool) -> bool:
+	return weapon in AUTOMATIC or (weapon == VSS and vss_auto)
+
+static func fire_interval(weapon: int, vss_auto: bool) -> int:
+	return VSS_AUTO_INTERVAL if weapon == VSS and vss_auto else COOLDOWN[weapon]
+
+static func encode_pitch(pitch: float, vss_auto: bool) -> int:
+	var quantized := roundi(clampf(pitch, -1.45, 1.45) * 32767 / PI)
+	# Real pitch uses less than half the signed range. Reserve the unused extremes.
+	return quantized + (-VSS_INPUT_OFFSET if quantized < 0 else VSS_INPUT_OFFSET) if vss_auto else quantized
+
+static func decode_pitch(encoded: int) -> float:
+	var quantized := encoded
+	if absi(encoded) >= VSS_INPUT_OFFSET:
+		quantized -= signi(encoded) * VSS_INPUT_OFFSET
+	return clampf(quantized * PI / 32767.0, -1.45, 1.45)
 const PELLET_COUNT := 8
 
 static func slot_for(weapon: int) -> int:

@@ -23,6 +23,8 @@ var terrain: ImageTexture
 var positions: Array = []
 var objectives: Array = []
 var allies := PackedVector2Array()
+var show_flags := true
+var show_allies := true
 var player := Vector2.ZERO
 var direction := Vector2.UP
 var team_color := BLUE
@@ -76,10 +78,11 @@ func track(local: Dictionary, heading: float, actors: Dictionary, own: int) -> v
 	direction = Vector2(-sin(heading), -cos(heading))
 	team_color = BLUE if local.team == 0 else RED
 	allies.clear()
-	for id: int in actors:
-		var actor: Dictionary = actors[id]
-		if id != own and actor.team == local.team and actor.hp > 0 and not actor.waiting:
-			allies.append(Vector2(actor.p.x, actor.p.z))
+	if show_allies:
+		for id: int in actors:
+			var actor: Dictionary = actors[id]
+			if id != own and actor.team == local.team and actor.hp > 0 and not actor.waiting:
+				allies.append(Vector2(actor.p.x, actor.p.z))
 	queue_redraw()
 
 func _draw() -> void:
@@ -100,7 +103,7 @@ func _draw() -> void:
 	var source := Rect2(atlas_point(lower), Vector2.ONE * width * PIXELS / (2.0 * limit))
 	draw_texture_rect_region(terrain, area, source, Color(1.0, 1.0, 1.0, 0.66) if large else Color.WHITE)
 	draw_rect(area, FRAME, false, 1.4)
-	if large:
+	if large and show_flags:
 		draw_full_map_flags(area, lower, width)
 	for ally in allies:
 		var marker := project(area, lower, width, ally)
@@ -126,10 +129,13 @@ func _draw() -> void:
 		draw_string(font, area.position + Vector2(8, 18), "С", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f0eee3"))
 		draw_string(font, Vector2(area.position.x, 33), Arena.MAP_NAMES[map_id], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("#e8f0ee"))
 		var help := "ЛКМ по своей базе или флагу · Повторный щелчок — автовыбор" if spawn_team >= 0 else "M / Esc — закрыть  ·  Белый маркер — вы  ·  Точки — союзники"
+		if not show_allies:
+			help = "M / Esc — закрыть  ·  Белый маркер — вы"
 		draw_string(font, Vector2(area.position.x, area.end.y + 29), help,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#b7c8c8"))
 	else:
-		draw_minimap_flags(area, lower, width, own)
+		if show_flags:
+			draw_minimap_flags(area, lower, width, own)
 		draw_string(font, Vector2(area.end.x - 9, area.end.y + 21), "С", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f0eee3"))
 		draw_string(font, Vector2(10, area.end.y + 21), "M  ·  Карта", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#aebfc0"))
 

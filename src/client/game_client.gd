@@ -1,6 +1,7 @@
 extends "res://src/shared/net_endpoint.gd"
 
 const Arena = preload("res://src/shared/arena.gd")
+const Rules = preload("res://src/shared/match_rules.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const Presentation = preload("res://src/client/presentation.gd")
@@ -18,6 +19,8 @@ var updates := UpdateClient.new()
 var server_address := ""
 var server_port := 0
 var connection_deadline := 0
+var vss_auto_selected := false
+var supports_fire_mode := false
 var ping_refresh := 0.0
 
 var command_id := 0
@@ -208,6 +211,7 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 			reload = equipment & 1, grenade = bool(equipment & 2), sprint = bool(equipment & 4),
 			waiting = bool(equipment & 8),
 			air_tuck = bool(equipment & 16), burning = bool(equipment & 32), pressure = 0.0, cycle_remaining = 0,
+			vss_auto = bool(equipment & 64),
 			reload_remaining = read.get_u8(), equip_remaining = read.get_u8(), down = read.get_u8(), recover = read.get_u8(),
 			quiet_ticks = read.get_u8(), raise_ticks = read.get_u8(), fall_yaw = read.get_16() * 0.0001,
 			drift = Vector2(read.get_16(), read.get_16()) * 0.01,
@@ -304,6 +308,19 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 		packs[id] = {weapon = bits & 31, team = bits >> 5, stock = stock,
 			p = Vector3(read.get_16(), read.get_16(), read.get_16()) * 0.01}
 
+	var mode := Rules.CONQUEST
+	var team_deaths := Vector2i.ZERO
+	var podium := []
+	supports_fire_mode = read.get_available_bytes() >= 6
+	if supports_fire_mode:
+		mode = clampi(read.get_u8(), 0, Rules.NAMES.size() - 1)
+		team_deaths = Vector2i(read.get_u16(), read.get_u16())
+		var count_places := mini(read.get_u8(), 3)
+		for _place in range(mini(count_places, floori(read.get_available_bytes() / 10.0))):
+			podium.append([read.get_32(), read.get_u16(), read.get_16(), read.get_u16()])
+		if mode == Rules.DEATHMATCH and read.get_available_bytes() >= packs.size() * 4:
+			for supply: Dictionary in packs.values():
+				supply.owner = read.get_32()
 	finished = winner >= 0
 	frames.append({tick = tick, actors = actors, grenades = grenades, quads = quads, time = Time.get_ticks_usec()})
 	while frames.size() > 10:
@@ -313,7 +330,8 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 		next_feedback = maxi(next_feedback, ack + local.cycle_remaining)
 	view.sync_weapon_cycle(local.weapon, local.cycle_remaining, ack, local.shots_fired)
 	local.respawn_left = respawn_left
-	view.update_hud(local, score, flags, winner, seconds_left)
+	view.set_match_mode(mode)
+	view.update_hud(local, score, flags, winner, seconds_left, team_deaths, podium)
 	if view.scoreboard.visible:
 		view.update_scoreboard(actors, own_id)
 	view.sync_zones(zones)
@@ -335,6 +353,7 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 	while not pending.is_empty() and pending.front()[0] <= ack:
 		pending.pop_front()
 	if fresh:
+		vss_auto_selected = authority.vss_auto
 		yaw = authority.yaw
 		pitch = authority.pitch
 		weapon_slot = Equipment.slot_for(authority.weapon)
@@ -353,6 +372,7 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 			aim_pressure = lerpf(aim_pressure, authority.pressure, 0.6)
 		predicted_shot_count = maxi(predicted_shot_count, authority.shots_fired)
 	local = authority.duplicate()
+	local.vss_auto = vss_auto_selected
 	local_quad = {}
 	if local.mount > 0 and local.seat == 0 and quads.has(local.mount):
 		local_quad = quads[local.mount].duplicate()
@@ -379,6 +399,8 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 func reset_match() -> void:
 	room_code = ""
 	generation = 0
+	vss_auto_selected = false
+	supports_fire_mode = false
 	command_id = 0
 	acknowledged_command = 0
 	sent = 0
@@ -462,6 +484,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_Z: prone = not prone
 			KEY_CTRL, KEY_C: prone = false
 			KEY_G: grenade_pressed = true
+			KEY_B:
+				if supports_fire_mode and local.weapon == Equipment.VSS:
+					vss_auto_selected = not vss_auto_selected
+					local.vss_auto = vss_auto_selected
+					view.update_weapon_label(local)
 			KEY_F: interact_request.rpc_id(1, generation, Vector2(yaw, pitch))
 
 func request_deploy() -> void:
@@ -513,7 +540,7 @@ func predict() -> void:
 	var firing := bool(keys & Arena.FIRE)
 	var weapon := Equipment.MG if local.mount < 0 else Equipment.selection(loadout, weapon_slot)
 	var tube := weapon in Equipment.SHOTGUNS
-	if weapon not in Equipment.TOOLS and firing and (weapon in Equipment.AUTOMATIC or not trigger_held) and command_id >= next_feedback \
+	if weapon not in Equipment.TOOLS and firing and (Equipment.automatic(weapon, vss_auto_selected) or not trigger_held) and command_id >= next_feedback \
 			and not was_incapacitated and local.raise_ticks == 0 and local.equip_remaining <= 0 \
 			and local.weapon == weapon and local.hp > 0 and local.down == 0 and local.recover == 0 and local.ladder == 0 \
 			and command_id - acknowledged_command <= 20 \
@@ -529,10 +556,10 @@ func predict() -> void:
 			predicted_shot_count += 1
 			aim_kick = Equipment.add_kick(aim_kick, weapon, predicted_shot_count, bool(keys & Arena.AIM), local.stance, aim_pressure)
 			aim_pressure = Equipment.shot_pressure(aim_pressure)
-		next_feedback = command_id + Equipment.COOLDOWN[weapon]
+		next_feedback = command_id + Equipment.fire_interval(weapon, vss_auto_selected)
 	if local.raise_ticks == 0:
 		trigger_held = firing
-	pending.append([command_id, keys, yaw, pitch])
+	pending.append([command_id, keys, yaw, pitch, supports_fire_mode and vss_auto_selected])
 	if pending.size() > CLIENT_HISTORY:
 		pending.pop_front()
 	sent += 1
@@ -544,7 +571,7 @@ func predict() -> void:
 		packet.put_u32(cmd[0])
 		packet.put_u16(cmd[1])
 		packet.put_16(roundi(wrapf(cmd[2], -PI, PI) * 32767 / PI))
-		packet.put_16(roundi(cmd[3] * 32767 / PI))
+		packet.put_16(Equipment.encode_pitch(cmd[3], cmd[4]))
 	receive_input.rpc_id(1, generation, packet.data_array)
 
 func simulate_input(keys: int, heading: float) -> void:
