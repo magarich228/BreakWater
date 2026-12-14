@@ -89,6 +89,8 @@ var tactical_open := false
 var gun_sounds: Dictionary = {}
 var distant_gun_sounds: Dictionary[int, AudioStreamWAV] = {}
 var service_shots: Dictionary[int, Array] = {}
+var last_take: Dictionary[int, int] = {}
+var report_bus: StringName
 var reload_sounds: Dictionary = {}
 var world_audio_bus: StringName
 var flash_filter := AudioEffectLowPassFilter.new()
@@ -186,6 +188,14 @@ func _ready() -> void:
 	AudioServer.set_bus_name(bus, world_audio_bus)
 	AudioServer.add_bus_effect(bus, flash_filter)
 	AudioServer.set_bus_effect_enabled(bus, 0, false)
+	report_bus = StringName("BreakwaterReports%d" % get_instance_id())
+	var reports := AudioServer.bus_count
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(reports, report_bus)
+	AudioServer.set_bus_send(reports, world_audio_bus)
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.ceiling_db = -3.0
+	AudioServer.add_bus_effect(reports, limiter)
 	make_world()
 	add_child(blood)
 	make_interface()
@@ -236,6 +246,9 @@ func _ready() -> void:
 	voice_player.finished.connect(play_announcement)
 
 func _exit_tree() -> void:
+	var reports := AudioServer.get_bus_index(report_bus)
+	if reports > 0:
+		AudioServer.remove_bus(reports)
 	var bus := AudioServer.get_bus_index(world_audio_bus)
 	if bus > 0:
 		AudioServer.remove_bus(bus)
@@ -2826,18 +2839,26 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 		spatial.unit_size = 9
 		spatial.max_distance = 51 if weapon in Equipment.SUPPRESSED else 88
 		player = spatial
-	if local_shot:
-		player.stream = service_shots[weapon].pick_random() if service_shots.has(weapon) else gun_sounds[weapon]
+	var recorded := service_shots.has(weapon)
+	var nearby := local_shot or camera.global_position.distance_squared_to(at) < 225.0
+	if recorded and nearby:
+		var takes: Array = service_shots[weapon]
+		var take := randi_range(0, takes.size() - 1)
+		if take == last_take.get(weapon, -1):
+			take = (take + randi_range(1, takes.size() - 1)) % takes.size()
+		last_take[weapon] = take
+		player.stream = takes[take]
+	elif local_shot:
+		player.stream = gun_sounds[weapon]
 	else:
 		player.stream = distant_gun_sounds.get(weapon, gun_sounds[weapon])
-	player.bus = world_audio_bus
+	player.bus = report_bus if recorded else world_audio_bus
 	player.volume_db = (-12.0 if local_shot else -17.0) if weapon in Equipment.SUPPRESSED else (-7.0 if local_shot else -10.0)
 	if weapon == Equipment.VSS:
 		player.volume_db = -8.0 if local_shot else -15.0
-	elif service_shots.has(weapon):
-		var distant_gain := -8.0 if weapon == Equipment.GLOCK else -6.0
-		player.volume_db = -4.5 if local_shot else distant_gain
-	player.pitch_scale = randf_range(0.96, 1.04)
+	elif recorded:
+		player.volume_db = -3.5 if local_shot else -8.5
+	player.pitch_scale = randf_range(0.989, 1.011) if recorded else randf_range(0.96, 1.04)
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()
