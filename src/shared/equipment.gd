@@ -36,7 +36,7 @@ const ALL := 15
 const SHOT_EVENT := 16
 const CAPACITY := [30, 20, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0, 12, 30]
 const RESERVE := [150, 60, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0, 36, 90]
-const COOLDOWN := [6, 9, 42, 0, 52, 18, 6, 86, 73, 15, 11, 28, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0, 10, 5]
+const COOLDOWN := [6, 9, 42, 0, 52, 18, 6, 86, 73, 15, 11, 28, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0, 10, 6]
 const GLOCK_BURST_SIZE := 3
 const GLOCK_BURST_STEP := 3
 const GLOCK_BURST_RECOVERY := 18
@@ -47,7 +47,7 @@ const DAMAGE := [33, 25, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29
 const SPEED := [146.0, 111.0, 51.0, 0.0, 114.0, 119.0, 154.0, 205.0, 180.0, 131.0, 111.0, 138.0, 0.0, 0.0, 150.0,
 	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0, 122.0, 158.0]
 const RECOIL := [0.026, 0.024, 0.052, 0.0, 0.057, 0.039, 0.017, 0.084, 0.061,
-	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.025]
+	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.022]
 const ACCURACY := [0.011, 0.016, 0.011, 0.0, 0.011, 0.028, 0.008, 0.003,
 	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0, 0.0085, 0.010]
 const AUTOMATIC := [0, M4, M4A4, XM1014, MG, UMP, MG3]
@@ -64,7 +64,10 @@ const SUPPRESSED := [M4, VSS, USP]
 static func automatic(weapon: int, vss_auto: bool) -> bool:
 	return weapon in AUTOMATIC or (weapon == VSS and vss_auto)
 
-static func fire_interval(weapon: int, vss_auto: bool) -> int:
+static func fire_interval(weapon: int, vss_auto: bool, shots_fired: int) -> int:
+	if weapon == M4A4:
+		# Average 5.4 ticks per shot (90 ms) without changing the project's 60 Hz simulation.
+		return [6, 5, 5, 6, 5][posmod(shots_fired, 5)]
 	return VSS_AUTO_INTERVAL if weapon == VSS and vss_auto else COOLDOWN[weapon]
 
 static func burst_delay(remaining: int) -> int:
@@ -148,6 +151,9 @@ static func add_kick(kick: Vector2, weapon: int, sequence: int, aimed: bool, sta
 	var sway := -0.72 if sequence % 2 == 0 else 0.72
 	if weapon != DUAL:
 		sway = sin(sequence * 0.85 + weapon * 1.71)
+	if weapon == M4A4:
+		var sweep_weight := smoothstep(0.22, 0.83, pressure)
+		sway = sin(sequence * 0.41) * lerpf(0.37, 1.34, sweep_weight)
 	var side := sway * strength * 0.48
 	return Vector2(clampf(kick.x + side, -0.084, 0.084), minf(kick.y + strength, 0.23))
 

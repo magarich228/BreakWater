@@ -61,35 +61,6 @@ static func suppressed_shot(weapon: int, close: bool) -> AudioStreamWAV:
 		data.encode_s16(index * 2, roundi(tanh(sample) * 32100.0))
 	return make_stream(data, SAMPLE_RATE)
 
-static func service_shot(weapon: int, close: bool, variant: int = 0) -> AudioStreamWAV:
-	var glock := weapon == Equipment.GLOCK
-	var duration := 0.24 if glock else 0.36
-	var base_pitch := (209.0 if glock else 124.0) + variant * 12.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 24519 + weapon * 197 + variant * 81
-	var count := roundi(SAMPLE_RATE * duration)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	var bass := 0.0
-	var body := 0.0
-	for index in range(count):
-		var time := float(index) / SAMPLE_RATE
-		var noise := rng.randf_range(-1.0, 1.0)
-		bass = lerpf(bass, noise, 0.061)
-		body = lerpf(body, noise, 0.40)
-		var snap := (noise - body) * exp(-time * (465.0 if glock else 360.0))
-		var impact := (body + bass * 1.19) * exp(-time * (108.0 if glock else 72.0))
-		impact += sin(TAU * (base_pitch * time - 370.0 * time * time)) * exp(-time * (135.0 if glock else 76.0)) * 0.63
-		var slide := tap(time - (0.010 if glock else 0.019), noise - body, 2370.0 if glock else 1420.0, 0.42)
-		slide += tap(time - (0.024 if glock else 0.043), noise - body, 1610.0 if glock else 1010.0, 0.34)
-		var echoes := (bass * 1.8 + body * 0.19) * impulse_envelope(time - 0.047, 41.0)
-		echoes += bass * impulse_envelope(time - 0.078, 29.0) * 0.78
-		var sample := impact + snap * (1.25 if close else 0.68) + slide * (1.0 if close else 0.13)
-		sample += echoes * (0.45 if close else 1.15)
-		sample *= smoothstep(0.0, 0.00015, time) * (1.0 - smoothstep(duration - 0.042, duration, time))
-		data.encode_s16(index * 2, roundi(tanh(sample) * 32400.0))
-	return make_stream(data, SAMPLE_RATE)
-
 static func impulse_envelope(age: float, decay: float) -> float:
 	return smoothstep(0.0, 0.00036, age) * exp(-maxf(age, 0.0) * decay)
 

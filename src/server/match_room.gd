@@ -220,7 +220,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		glock_burst = old.get("glock_burst", false) if id > 0 else false, burst_left = 0,
 		path = PackedVector3Array(), nav_goal = -1, aim_after = 0, target = 0,
 		bot_ready_at = tick + posmod(id * 17, 28),
-		nav_point = Vector3.ZERO, nav_check = 0, route_epoch = -1, approach = Vector3.ZERO,
+		nav_point = Vector3.ZERO, nav_check = 0, nav_probe = base, route_epoch = -1, approach = Vector3.ZERO,
 		station_flag = -1, station_defends = false, station = Vector3.ZERO, patrol_after = 0, patrol_leg = 0,
 		objective = -1, objective_check = 0, flank = Vector3.ZERO, flank_until = 0, flanking = false,
 		grenade_held = false, throw_buttons = 0,
@@ -752,7 +752,7 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	var fire: bool = actor.burst_left > 0 or (firing and (Equipment.automatic(slot, actor.vss_auto) or not actor.fire_held))
 	actor.fire_held = bool(keys & Arena.FIRE)
 	if fire and not actor.reload and tick >= actor.cooldown and actor.magazines[slot] > 0:
-		var interval := Equipment.fire_interval(slot, actor.vss_auto)
+		var interval := Equipment.fire_interval(slot, actor.vss_auto, actor.shots_fired)
 		if slot == Equipment.GLOCK and (actor.glock_burst or actor.burst_left > 0):
 			if actor.burst_left == 0:
 				actor.burst_left = mini(Equipment.GLOCK_BURST_SIZE, actor.magazines[slot])
@@ -1812,14 +1812,31 @@ func bot_objective(id: int, actor: Dictionary, locations: Array) -> int:
 	return selected
 
 func hunt_point(actor: Dictionary) -> Vector3:
-	if tick < actor.hunt_at and Vector3(actor.p).distance_squared_to(actor.hunt_point) > 8.0:
+	var position: Vector3 = actor.p
+	var current_area := DeathmatchSpawns.area_for(position)
+	if tick < actor.hunt_at and position.distance_squared_to(actor.hunt_point) > 3.2:
 		return actor.hunt_point
-	actor.hunt_at = tick + randi_range(290, 530)
+	var visit := int(actor.get("hunt_visit", 0)) + 1
+	actor.hunt_visit = visit
+	var preferred := -1
+	if map_id == 0:
+		preferred = posmod(current_area + 1 + posmod(int(actor.number) + visit, 2), 3)
+	elif map_id == Arena.TRENCH_MAP:
+		preferred = posmod(int(actor.number) + visit, 2)
+	var candidates := DeathmatchSpawns.sample(14, preferred)
+	if candidates.is_empty():
+		candidates = DeathmatchSpawns.sample(14)
+	var distance_ideal := 16.0 if map_id == 0 else (27.0 if map_id == Arena.TRENCH_MAP else 36.0)
+	if map_id == 1 and posmod(int(actor.number) + visit, 3) == 0:
+		distance_ideal = 51.0
+	actor.hunt_at = tick + (randi_range(1050, 1470) if map_id == 0 else randi_range(650, 950))
 	var best := -INF
-	actor.hunt_point = actor.p
-	for point in DeathmatchSpawns.sample(12):
-		var distance := Vector3(actor.p).distance_to(point)
-		var rank := -absf(distance - 25.0) - Vector2(point.x, point.z).length() * 0.16
+	actor.hunt_point = position
+	for point in candidates:
+		var distance := position.distance_to(point)
+		var rank := -absf(distance - distance_ideal)
+		if map_id == 1 and posmod(int(actor.number) + visit, 3) != 0:
+			rank -= Vector2(point.x, point.z).length() * 0.14
 		if rank > best:
 			best = rank
 			actor.hunt_point = point
@@ -1910,35 +1927,48 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 	var position: Vector3 = actor.p
 	var delta := point - position
 	var direct_range := 49.0 if goal_index == BOT_COVER_GOAL else 8.0
-	var close := delta.length_squared() <= direct_range and absf(delta.y) <= 0.65 and Navigation.clear_walk(position, point)
+	var close := delta.length_squared() <= direct_range and absf(delta.y) <= 0.30
+	if close:
+		close = Navigation.short_walk(position, point) if delta.length_squared() <= 12.25 else Navigation.clear_walk(position, point)
 	var moved_goal: bool = Vector3(actor.nav_point).distance_squared_to(point) > (0.50 if goal_index < 10 else 7.0)
-	if actor.nav_goal != goal_index or moved_goal or (tick >= actor.nav_check and not close):
+	var new_path := false
+	var stalled := false
+	if tick >= actor.nav_check:
+		stalled = position.distance_squared_to(actor.nav_probe) < 1.44 or actor.path.is_empty()
+		actor.nav_probe = position
+		actor.nav_check = tick + 76
+	if actor.nav_goal != goal_index or moved_goal or (stalled and not close):
 		actor.nav_goal = goal_index
 		actor.nav_check = tick + 76
+		actor.nav_probe = position
 		actor.nav_point = point
 		var overground := map_id == Arena.TRENCH_MAP and ((goal_index >= 10 and goal_index != BOT_HUNT_GOAL)
-			or posmod(int(actor.number), 3) == 1)
+			or posmod(int(actor.number) + int(actor.get("hunt_visit", 0)), 3) == 1)
 		actor.path = PackedVector3Array() if close else Navigation.path(position, point, [], overground)
-		# The nearest graph node can be behind a bot already traversing that edge.
-		if actor.path.size() > 1 and Navigation.clear_walk(position, actor.path[1]):
-			actor.path.remove_at(0)
+		new_path = true
 	var path: PackedVector3Array = actor.path
-	while not path.is_empty() and position.distance_squared_to(path[0]) < 0.78:
+	while not path.is_empty() and (position - path[0]).slide(Vector3.UP).length_squared() < 0.26 and absf(position.y - path[0].y) < 0.48:
 		path.remove_at(0)
+		new_path = true
+	if new_path:
+		for index in range(mini(4, path.size() - 1), 0, -1):
+			if Navigation.short_walk(position, path[index]):
+				path = path.slice(index)
+				break
 	actor.path = path
 	if not close and not path.is_empty():
 		delta = path[0] - position
 	var yaw: float = actor.yaw
-	if delta.slide(Vector3.UP).length_squared() < 0.16:
+	if delta.slide(Vector3.UP).length_squared() < 0.08:
 		return [0, yaw, move_toward(float(actor.pitch), 0.0, 0.05)]
 	var heading := atan2(-delta.x, -delta.z)
 	yaw = rotate_toward(yaw, heading, 0.09)
 	var keys := 0
 	if absf(angle_difference(yaw, heading)) < (0.24 if delta.length_squared() < 4.0 else 0.49):
 		keys = 1 | (Arena.RUN if sprint else 0)
-		if absf(delta.y) < 0.8:
+		if absf(delta.y) < 0.23 and absf(float(actor.v)) < 0.12 and (map_id != 0 or position.y < 0.3 or path.is_empty()):
 			var front := position + Arena.direction(yaw, 0.0) * 0.55
-			if (Arena.body_blocked(front, Arena.body_height(0))
+			if (Arena.horizontal_step(position, front, true, Arena.body_height(0)).is_equal_approx(position)
 					and not Arena.body_blocked(front + Vector3.UP * 0.58, Arena.body_height(0))):
 				keys |= Arena.JUMP
 	return [keys, yaw, move_toward(float(actor.pitch), 0.0, 0.05)]

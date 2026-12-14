@@ -563,7 +563,7 @@ func predict() -> void:
 			and command_id - acknowledged_command <= 20 \
 			and available > 0 \
 			and (tube or (not local.reload and ((keys & Arena.RELOAD) == 0 or predicted_burst_left > 0))):
-		var interval := Equipment.fire_interval(weapon, vss_auto_selected)
+		var interval := Equipment.fire_interval(weapon, vss_auto_selected, predicted_shot_count)
 		if ((local.mount <= 0 or local.seat == 1) and not (keys & Arena.GRENADE)
 				and not view.throw_gestures.has(multiplayer.get_unique_id())):
 			if weapon == Equipment.GLOCK and (glock_burst_selected or predicted_burst_left > 0):

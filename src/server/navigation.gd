@@ -8,6 +8,7 @@ const GRID_LIMIT := int(Layout.LIMIT)
 const LEVELS := [0.0, 3.0, 6.0]
 static var graphs: Dictionary = {}
 static var driving_graphs: Dictionary = {}
+static var walkable_regions: Dictionary[int, PackedVector3Array] = {}
 
 class TrenchGraph extends AStar3D:
 	var prefer_surface := false
@@ -19,9 +20,7 @@ class TrenchGraph extends AStar3D:
 		return from.distance_to(to) * (1.72 if sheltered == prefer_surface else 1.0)
 
 static func path(from: Vector3, to: Vector3, flames: Array[Vector3] = [], prefer_surface: bool = false) -> PackedVector3Array:
-	if not graphs.has(Arena.map_id):
-		graphs[Arena.map_id] = build() if Arena.map_id == 0 else build_ground()
-	var graph: AStar3D = graphs[Arena.map_id]
+	var graph := walking_graph()
 	if graph is TrenchGraph:
 		graph.prefer_surface = prefer_surface
 	if graph.get_point_count() == 0:
@@ -42,6 +41,34 @@ static func path(from: Vector3, to: Vector3, flames: Array[Vector3] = [], prefer
 	for node: int in disabled:
 		graph.set_point_disabled(node, false)
 	return route
+
+static func walking_graph() -> AStar3D:
+	if not graphs.has(Arena.map_id):
+		graphs[Arena.map_id] = build() if Arena.map_id == 0 else build_ground()
+	return graphs[Arena.map_id]
+
+static func reachable_points() -> PackedVector3Array:
+	if walkable_regions.has(Arena.map_id):
+		return walkable_regions[Arena.map_id]
+	var graph := walking_graph()
+	var points := PackedVector3Array()
+	var origin := graph.get_closest_point(Arena.base_spawn(0))
+	if origin < 0:
+		return points
+	var pending := PackedInt64Array([origin])
+	var visited := {origin: true}
+	while not pending.is_empty():
+		var id := pending[-1]
+		pending.resize(pending.size() - 1)
+		var connections := graph.get_point_connections(id)
+		if connections.size() >= 2:
+			points.append(graph.get_point_position(id))
+		for neighbor: int in connections:
+			if not visited.has(neighbor):
+				visited[neighbor] = true
+				pending.append(neighbor)
+	walkable_regions[Arena.map_id] = points
+	return points
 
 static func driving_path(from: Vector3, to: Vector3) -> PackedVector3Array:
 	if not driving_graphs.has(Arena.map_id):
@@ -161,7 +188,7 @@ static func build() -> AStar3D:
 			for z in range(-GRID_LIMIT, GRID_LIMIT + 1):
 				var tile := Vector3i(x, layer, z)
 				var point := Vector3(x, level, z)
-				point.y = Arena.floor_height(point, level + 0.045)
+				point.y = Arena.floor_height(point, level + 0.045, 0.06)
 				if layer > 0 and absf(point.y - level) > 0.045:
 					continue
 				if Arena.body_blocked(point, Arena.body_height(0)):
@@ -172,13 +199,13 @@ static func build() -> AStar3D:
 		for tile: Vector3i in tiles:
 			if tile.y != layer:
 				continue
-			for offset in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
+			for offset in [Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(-1, 0, 1)]:
 				var neighbor: Vector3i = tile + offset
 				if not tiles.has(neighbor):
 					continue
 				var a := nav.get_point_position(tiles[tile])
 				var b := nav.get_point_position(tiles[neighbor])
-				if absf(a.y - b.y) <= Arena.STEP_HEIGHT and clear_walk(a, b):
+				if short_walk(a, b):
 					nav.connect_points(tiles[tile], tiles[neighbor])
 	for flight: Array in Layout.stairs:
 		link_stairs(nav, tiles, flight[0], flight[1])
@@ -207,6 +234,19 @@ static func clear_walk(a: Vector3, b: Vector3) -> bool:
 			return false
 	return true
 
+static func short_walk(a: Vector3, b: Vector3) -> bool:
+	if absf(a.y - b.y) > 0.30 or a.distance_squared_to(b) > 12.25:
+		return false
+	var last := a
+	var count := maxi(1, ceili(a.distance_to(b) / 0.28))
+	for index in range(1, count + 1):
+		var at := a.lerp(b, float(index) / count)
+		at.y = Arena.floor_height(at, last.y + 0.27, 0.06)
+		if absf(at.y - last.y) > 0.23 or Arena.body_blocked(at, Arena.body_height(0)):
+			return false
+		last = at
+	return absf(last.y - b.y) < 0.17
+
 static func link_stairs(nav: AStar3D, tiles: Dictionary, start: Vector3, end: Vector3) -> void:
 	var direction := (end - start).slide(Vector3.UP).normalized()
 	var previous := -1
@@ -224,7 +264,10 @@ static func link_stairs(nav: AStar3D, tiles: Dictionary, start: Vector3, end: Ve
 			else:
 				link_landing(nav, tiles, node, start - direction * 0.46, roundi(start.y / 3.0))
 			previous = node
-	link_landing(nav, tiles, previous, end + direction * 0.52, roundi(end.y / 3.0))
+	var top := nav.get_available_point_id()
+	nav.add_point(top, end)
+	nav.connect_points(previous, top)
+	link_landing(nav, tiles, top, end + direction * 0.52, roundi(end.y / 3.0))
 
 static func link_landing(nav: AStar3D, tiles: Dictionary, node: int, center: Vector3, layer: int) -> void:
 	var guess := Vector3i(roundi(center.x), layer, roundi(center.z))
@@ -234,5 +277,6 @@ static func link_landing(nav: AStar3D, tiles: Dictionary, node: int, center: Vec
 			if not tiles.has(tile):
 				continue
 			var point := nav.get_point_position(tiles[tile])
-			if point.distance_squared_to(center) <= 2.45 and clear_walk(center, point):
+			var landing := nav.get_point_position(node)
+			if point.distance_squared_to(center) <= 2.45 and clear_walk(landing, point):
 				nav.connect_points(node, tiles[tile])

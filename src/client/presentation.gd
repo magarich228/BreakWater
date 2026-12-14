@@ -88,7 +88,7 @@ var full_map := TacticalMap.new()
 var tactical_open := false
 var gun_sounds: Dictionary = {}
 var distant_gun_sounds: Dictionary[int, AudioStreamWAV] = {}
-var glock_shots: Array[AudioStreamWAV] = []
+var service_shots: Dictionary[int, Array] = {}
 var reload_sounds: Dictionary = {}
 var world_audio_bus: StringName
 var flash_filter := AudioEffectLowPassFilter.new()
@@ -210,9 +210,12 @@ func _ready() -> void:
 	for weapon: int in Equipment.SUPPRESSED:
 		distant_gun_sounds[weapon] = WeaponAudio.suppressed_shot(weapon, false)
 	for weapon: int in [Equipment.GLOCK, Equipment.M4A4]:
-		distant_gun_sounds[weapon] = WeaponAudio.service_shot(weapon, false)
-	for variant in range(3):
-		glock_shots.append(WeaponAudio.service_shot(Equipment.GLOCK, true, variant))
+		var name := "glock" if weapon == Equipment.GLOCK else "m4a4"
+		var takes: Array[AudioStreamWAV] = []
+		for variant in range(1, 4):
+			takes.append(AudioStreamWAV.load_from_file("res://audio/shot_%s_%d.wav" % [name, variant]))
+		service_shots[weapon] = takes
+		distant_gun_sounds[weapon] = AudioStreamWAV.load_from_file("res://audio/shot_%s_distant.wav" % name)
 	for weapon in range(Equipment.NAMES.size()):
 		if weapon not in Equipment.TOOLS:
 			gun_sounds[weapon] = make_gun_sound(weapon)
@@ -2824,13 +2827,16 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 		spatial.max_distance = 51 if weapon in Equipment.SUPPRESSED else 88
 		player = spatial
 	if local_shot:
-		player.stream = glock_shots.pick_random() if weapon == Equipment.GLOCK else gun_sounds[weapon]
+		player.stream = service_shots[weapon].pick_random() if service_shots.has(weapon) else gun_sounds[weapon]
 	else:
 		player.stream = distant_gun_sounds.get(weapon, gun_sounds[weapon])
 	player.bus = world_audio_bus
 	player.volume_db = (-12.0 if local_shot else -17.0) if weapon in Equipment.SUPPRESSED else (-7.0 if local_shot else -10.0)
 	if weapon == Equipment.VSS:
 		player.volume_db = -8.0 if local_shot else -15.0
+	elif service_shots.has(weapon):
+		var distant_gain := -8.0 if weapon == Equipment.GLOCK else -6.0
+		player.volume_db = -4.5 if local_shot else distant_gain
 	player.pitch_scale = randf_range(0.96, 1.04)
 	add_child(player)
 	player.finished.connect(player.queue_free)
@@ -2839,10 +2845,8 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 func make_gun_sound(weapon: int) -> AudioStreamWAV:
 	if weapon in Equipment.SUPPRESSED:
 		return WeaponAudio.suppressed_shot(weapon, true)
-	if weapon == Equipment.GLOCK:
-		return glock_shots[0]
-	if weapon == Equipment.M4A4:
-		return WeaponAudio.service_shot(weapon, true)
+	if service_shots.has(weapon):
+		return service_shots[weapon][0]
 	var recording := "res://audio/shot_%s.wav" % GUN_RECORDINGS[weapon]
 	var source: AudioStreamWAV
 	if ResourceLoader.exists(recording):
