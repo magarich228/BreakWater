@@ -1834,8 +1834,8 @@ func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: fl
 	var contact: bool = motion.update(rig, actor, delta, not audible or camera.position.distance_squared_to(model.position) < 26.0 * 26.0)
 	var running: float = motion.run
 	var gait: float = sin(motion.phase * TAU) * motion.moving * (1.0 - motion.air)
-	if contact and audible and model.visible and camera.position.distance_squared_to(model.position) < 484:
-		positional_sound(6, model.position + Vector3.UP * 0.08, -21.0 + motion.load * 4.0 - (6.0 if actor.stance > 0 else 0.0))
+	if contact and audible and model.visible and camera.position.distance_squared_to(model.position) < 625:
+		positional_sound(6, model.position + Vector3.UP * 0.08, -19.0 + motion.load * 4.0 - (6.0 if actor.stance > 0 else 0.0))
 	var previous_reload := float(model.get_meta("reload_progress", 0.0))
 	var reload := advance_reload(actor, previous_reload, delta)
 	if audible and model.visible and camera.position.distance_squared_to(model.position) < 225:
@@ -2934,12 +2934,12 @@ func spatial_cues(source: AudioStreamPlayer3D, at: Vector3) -> void:
 	source.attenuation_filter_cutoff_hz = 4200.0 if behind else 10500.0
 	source.attenuation_filter_db = -12.0 if behind else -6.0
 	if blocked:
-		source.volume_db -= 6.0
-		source.attenuation_filter_cutoff_hz = 1700.0
-		source.attenuation_filter_db = -26.0
+		source.volume_db -= 1.8
+		source.attenuation_filter_cutoff_hz = 5200.0
+		source.attenuation_filter_db = -9.0
 	if floor_change:
 		source.pitch_scale *= 1.065 if offset.y > 0 else 0.93
-		source.attenuation_filter_cutoff_hz *= 1.32 if offset.y > 0 else 0.64
+		source.attenuation_filter_cutoff_hz *= 1.14 if offset.y > 0 else 0.84
 
 func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 	var player: Node

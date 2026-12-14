@@ -46,6 +46,8 @@ func _initialize() -> void:
 	assert(player.throw_medium and player.throw_at > room.tick)
 	var partial := false
 	var blocked := false
+	var wall_eye := Vector3.ZERO
+	var hidden := Vector3.ZERO
 	for box: AABB in Arena.Layout.solids:
 		if box.position.y > 0.1 or box.end.y < 0.4:
 			continue
@@ -61,10 +63,42 @@ func _initialize() -> void:
 		var exposure := room.blast_exposure(center, player)
 		if box.end.y > 2.0 and exposure == 0:
 			blocked = true
+			wall_eye = center + Vector3.UP * 1.45
+			hidden = player.p
 		if box.end.y < 1.1 and exposure > 0 and exposure < 1.0:
 			partial = true
 	assert(partial and blocked)
 	var bot: Dictionary = room.actors[room.find_bot(1 - player.team)]
+	# A known target disappears behind a real map wall and moves elsewhere.
+	var observer := bot.duplicate(true)
+	observer.target = 1
+	observer.p = wall_eye - Vector3.UP * 1.65
+	var toward := hidden - wall_eye
+	observer.yaw = atan2(-toward.x, -toward.z)
+	var last := Vector3(observer.p) + toward.slide(Vector3.UP).normalized() * 0.8
+	player.p = last
+	room.remember_bot_target(observer, player, last + Vector3.UP, true)
+	player.p = hidden
+	room.tick += 120
+	room.tick += posmod(-1 - room.tick, 6)
+	assert(room.refresh_bot_target(-1, observer, wall_eye, false).is_empty())
+	assert(observer.target == 0 and observer.bot_seen == last and observer.focus_until > room.tick)
+	var search := room.bot_search(-1, observer, Gear.M4, 120)
+	assert(not (search[0] & Arena.FIRE) and observer.bot_seen == last)
+	player.p = last
+	assert(room.refresh_bot_target(-1, observer, wall_eye, false) == player)
+	assert(observer.target == 1)
+	observer.aggression = 1.0
+	observer.weapon = Gear.UMP
+	observer.loadout[0] = Gear.UMP
+	var rush := room.bot_fight(-1, observer, {p = observer.p + Vector3.FORWARD * 18, down = 0, reload = 0}, Vector3.FORWARD * 18)
+	assert(observer.rush_until > room.tick and observer.nav_goal == 23 and not rush.is_empty())
+	assert(room.bot_spray(-1, observer, Gear.UMP, 8.0))
+	assert(room.bot_peek(-1, observer, player).is_empty())
+	for pistol: int in Gear.SLOTS[1]:
+		var kick := Gear.add_kick(Vector2.ZERO, pistol, 2, false, 0, 0.4)
+		assert(absf(kick.x) > 0.001)
+		assert(Gear.spread(pistol, false, 0, 0, false, kick) > Gear.ACCURACY[pistol] * 1.38)
 	bot.p = Vector3(0, 18, 0)
 	bot.yaw = 0.0
 	bot.reflex = 1.0

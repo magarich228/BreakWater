@@ -154,19 +154,23 @@ static func shot_pressure(pressure: float) -> float:
 # One shared burst curve for prediction and authority. The first shot always starts at step 1.
 static func add_kick(kick: Vector2, weapon: int, sequence: int, aimed: bool, stance: int, pressure: float) -> Vector2:
 	var strength: float = RECOIL[weapon] * (0.77 if aimed else 1.0) * (0.82 if stance > 0 else 1.0)
-	var sweep := sin((sequence - 1) * 0.56) * smoothstep(0.0, 0.72, pressure)
+	strength *= 1.23 if slot_for(weapon) == 1 else 1.16
+	var sweep := sin((sequence - 1) * 0.56) * smoothstep(0.0, 0.52, pressure)
 	var scale := clampf(float(RECOIL[weapon]) / 0.026, 0.65, 1.35)
-	var side := sweep * strength * 0.50 * scale
+	var side := sweep * strength * 0.61 * scale
 	var rise := strength * (0.91 + 0.36 * pressure) * (1.0 - smoothstep(0.08, 0.21, kick.y) * 0.60)
-	return Vector2(clampf(kick.x + side, -0.074, 0.074), minf(kick.y + rise, 0.218))
+	return Vector2(clampf(kick.x + side, -0.092, 0.092), minf(kick.y + rise, 0.25))
 
 static func spread(weapon: int, aimed: bool, stance: int, speed: float, airborne: bool, kick: Vector2) -> float:
-	var result: float = ACCURACY[weapon] * (0.45 if aimed else 1.0)
+	var pistol := slot_for(weapon) == 1
+	var result: float = ACCURACY[weapon] * (1.38 if pistol else 1.16)
+	if aimed:
+		result *= 0.61 if pistol else 0.49
 	result *= 0.73 if stance > 0 else 1.0
 	var movement := smoothstep(0.45, 6.25, speed)
-	result += movement * (0.026 if slot_for(weapon) == 1 else 0.030) + kick.length() * 0.085
+	result += movement * (0.034 if pistol else 0.033) + kick.length() * (0.15 if pistol else 0.105)
 	if airborne:
-		result += 0.045
+		result += 0.053
 	if weapon in SNIPERS and not aimed:
 		result += 0.045
 	return result
