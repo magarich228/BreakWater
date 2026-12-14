@@ -11,11 +11,11 @@ static func build(view: Node3D, parent: Node3D, slot: int) -> Node3D:
 	parent.add_child(model)
 	match slot:
 		0: rifle(view, model)
-		1: pistol(view, model)
+		Equipment.GLOCK, Equipment.USP: service_pistol(view, model, slot)
 		2: launcher(view, model)
 		3: hand_grenade(view, model)
 		Equipment.NOVA, Equipment.XM1014: shotgun(view, model, slot == Equipment.XM1014)
-		Equipment.M4, Equipment.AWP, Equipment.SSG: long_gun(view, model, slot)
+		Equipment.M4, Equipment.M4A4, Equipment.AWP, Equipment.SSG: long_gun(view, model, slot)
 		Equipment.VSS, Equipment.UMP, Equipment.MG3: support_gun(view, model, slot)
 		Equipment.AMMO_PACK, Equipment.MED_PACK: supply_box(view, model, slot)
 		Equipment.DRILL: drill(view, model)
@@ -29,16 +29,8 @@ static func build(view: Node3D, parent: Node3D, slot: int) -> Node3D:
 			for side in [-1, 1]:
 				var half := part_at(model, "LeftPistol" if side < 0 else "RightPistol", Vector3(side * 0.103, 0, 0))
 				pistol(view, half)
-				open_sights(view, half, 1)
-		Equipment.REVOLVER:
-			pistol(view, model)
-			var drum := part_at(model, "Cylinder", Vector3(0, -0.008, -0.015))
-			view.cylinder(drum, Vector3.ZERO, 0.049, 0.081, EDGE).rotation.x = PI * 0.5
-			for index in range(6):
-				var phase := TAU * index / 6.0
-				view.box(drum, Vector3(cos(phase) * 0.044, sin(phase) * 0.044, 0),
-					Vector3(0.008, 0.008, 0.075), DARK).rotation.z = phase
-			view.cylinder(model, Vector3(0, 0.012, -0.158), 0.017, 0.147, STEEL).rotation.x = PI * 0.5
+				open_sights(view, half, Equipment.DUAL)
+		Equipment.REVOLVER: revolver(view, model)
 		Equipment.SMOKE, Equipment.MOLOTOV, Equipment.FLASH:
 			var bottle := slot == Equipment.MOLOTOV
 			var tint := Color("#745327") if bottle else (Color("#b2ad91") if slot == Equipment.FLASH else Color("#52868f"))
@@ -51,9 +43,10 @@ static func build(view: Node3D, parent: Node3D, slot: int) -> Node3D:
 				for side in [-1, 1]:
 					view.cylinder(model, Vector3(0, side * 0.053, -0.16), 0.061, 0.018, DARK)
 	if slot not in Equipment.TOOLS and slot not in Equipment.SNIPERS and slot != Equipment.DUAL:
-		open_sights(view, model, slot)
+		var sight_mount: Node3D = model.get_node("ChargingPart") if slot in [Equipment.GLOCK, Equipment.USP] else model
+		open_sights(view, sight_mount, slot)
 	match slot:
-		1, Equipment.DUAL: model.scale = Vector3(0.69, 0.78, 0.70)
+		Equipment.GLOCK, Equipment.USP, Equipment.DUAL: model.scale = Vector3(0.69, 0.78, 0.70)
 		Equipment.DEAGLE: model.scale = Vector3(0.83, 0.87, 0.82)
 		Equipment.REVOLVER: model.scale = Vector3(0.76, 0.82, 0.83)
 	return model
@@ -61,6 +54,9 @@ static func build(view: Node3D, parent: Node3D, slot: int) -> Node3D:
 static func sight_profile(slot: int) -> Vector3:
 	match slot:
 		Equipment.M4: return Vector3(0.097, 0.075, -0.472)
+		Equipment.M4A4: return Vector3(0.109, 0.048, -0.522)
+		Equipment.GLOCK, Equipment.USP: return Vector3(0.081, 0.076, -0.160)
+		Equipment.REVOLVER: return Vector3(0.101, 0.072, -0.246)
 		Equipment.VSS: return Vector3(0.086, 0.071, -0.610)
 		Equipment.UMP: return Vector3(0.094, 0.071, -0.377)
 		Equipment.MG3: return Vector3(0.109, 0.071, -0.693)
@@ -90,9 +86,9 @@ static func trigger_grip(slot: int) -> Vector3:
 static func open_sights(view: Node3D, model: Node3D, slot: int) -> void:
 	var profile := sight_profile(slot)
 	var y := profile.x
-	var rifle_ring := slot == Equipment.M4 or slot == Equipment.LAUNCHER
+	var rifle_ring := slot in [Equipment.M4, Equipment.M4A4, Equipment.LAUNCHER]
 	var narrow := Equipment.slot_for(slot) == 1
-	var front_width := 0.008 if narrow or slot == Equipment.M4 else 0.010
+	var front_width := 0.008 if narrow or rifle_ring else 0.010
 	view.box(model, Vector3(0, y - 0.020, profile.z), Vector3(0.034, 0.024, 0.027), DARK)
 	view.box(model, Vector3(0, y - 0.011, profile.z),
 		Vector3(front_width, 0.018, 0.014), Color("#8d9886") if narrow else DARK)
@@ -102,8 +98,8 @@ static func open_sights(view: Node3D, model: Node3D, slot: int) -> void:
 	view.box(model, Vector3(0, y - 0.023, profile.y), Vector3(0.043 if rifle_ring else 0.058, 0.022, 0.030), DARK)
 	if rifle_ring:
 		var ring := TorusMesh.new()
-		ring.inner_radius = 0.014 if slot == Equipment.M4 else 0.018
-		ring.outer_radius = 0.019 if slot == Equipment.M4 else 0.025
+		ring.inner_radius = 0.014 if slot in [Equipment.M4, Equipment.M4A4] else 0.018
+		ring.outer_radius = ring.inner_radius + 0.005
 		ring.rings = 20
 		ring.ring_segments = 8
 		view.mesh_at(model, Vector3(0, y, profile.y), ring, EDGE).rotation.x = PI * 0.5
@@ -135,9 +131,10 @@ static func shotgun(view: Node3D, model: Node3D, automatic: bool) -> void:
 static func long_gun(view: Node3D, model: Node3D, weapon: int) -> void:
 	var scout := weapon == Equipment.SSG
 	var sniper := weapon in Equipment.SNIPERS
+	var a4 := weapon == Equipment.M4A4
 	var stock := Color("#7d8460") if weapon == Equipment.AWP else (Color("#485b61") if scout else DARK)
 	view.box(model, Vector3(0, -0.017, -0.08), Vector3(0.102, 0.112, 0.38), STEEL)
-	view.box(model, Vector3(0, -0.052, 0.25), Vector3(0.070, 0.098, 0.35), stock)
+	view.box(model, Vector3(0, -0.052, 0.25), Vector3(0.070, 0.060 if a4 else 0.098, 0.35), stock)
 	view.box(model, Vector3(0, -0.062, 0.42), Vector3(0.079, 0.135, 0.028), DARK)
 	view.box(model, Vector3(0, -0.123, 0.065), Vector3(0.060, 0.153, 0.075), stock).rotation.x = -0.24
 	view.box(model, Vector3(0, -0.02, -0.36), Vector3(0.103, 0.085, 0.30), stock)
@@ -147,10 +144,22 @@ static func long_gun(view: Node3D, model: Node3D, weapon: int) -> void:
 		for at in [-0.29, 0.06]:
 			view.cylinder(model, Vector3(0, 0.115, at), 0.050, 0.095, STEEL).rotation.x = PI * 0.5
 		view.cylinder(model, Vector3(0, 0.115, 0.111), 0.036, 0.012, Color("#316273")).rotation.x = PI * 0.5
+	elif a4:
+		view.box(model, Vector3(0, -0.091, 0.306), Vector3(0.060, 0.030, 0.23), stock).rotation.x = 0.22
+		view.box(model, Vector3(0, 0.053, -0.34), Vector3(0.081, 0.020, 0.37), STEEL)
+		for side in [-1, 1]:
+			for index in range(7):
+				view.box(model, Vector3(side * 0.052, 0.006, -0.24 - index * 0.036),
+					Vector3(0.004, 0.019, 0.023), EDGE)
+			view.box(model, Vector3(side * 0.018, 0.061, -0.515), Vector3(0.011, 0.065, 0.023), DARK).rotation.z = side * 0.26
+		view.cylinder(model, Vector3(0, 0.024, -0.721), 0.023, 0.057, STEEL).rotation.x = PI * 0.5
+		view.cylinder(model, Vector3(0, 0.024, -0.751), 0.013, 0.003, Color("#101619")).rotation.x = PI * 0.5
 	else:
 		view.cylinder(model, Vector3(0, 0.024, -0.728), 0.032, 0.204, DARK).rotation.x = PI * 0.5
 	var magazine := part_at(model, "ReloadPart", Vector3(0, -0.115, -0.118))
 	view.box(magazine, Vector3.ZERO, Vector3(0.072, 0.083 if sniper else 0.15, 0.12), DARK)
+	if a4:
+		view.box(magazine, Vector3(0, -0.095, -0.017), Vector3(0.065, 0.066, 0.113), STEEL).rotation.x = 0.26
 	var bolt := part_at(model, "ChargingPart", Vector3(0.071, 0.013, -0.02))
 	view.box(bolt, Vector3.ZERO, Vector3(0.055, 0.026, 0.032), EDGE)
 	if sniper:
@@ -188,6 +197,56 @@ static func pistol(view: Node3D, model: Node3D) -> void:
 	var magazine := part_at(model, "ReloadPart", Vector3(0, -0.162, 0.074))
 	view.box(magazine, Vector3(0, 0.049, 0), Vector3(0.044, 0.110, 0.057), STEEL)
 	view.box(magazine, Vector3.ZERO, Vector3(0.063, 0.014, 0.072), DARK)
+
+static func service_pistol(view: Node3D, model: Node3D, weapon: int) -> void:
+	var suppressed := weapon == Equipment.USP
+	var polymer := Color("#25282a") if suppressed else Color("#363b34")
+	var slide := part_at(model, "ChargingPart", Vector3.ZERO)
+	view.box(slide, Vector3(0, 0.027, -0.043), Vector3(0.073, 0.061, 0.286), STEEL)
+	view.box(slide, Vector3(0, 0.057, -0.045), Vector3(0.059, 0.012, 0.265), EDGE.darkened(0.18))
+	view.box(model, Vector3(0, -0.016, -0.040), Vector3(0.065, 0.036, 0.251), polymer)
+	view.box(model, Vector3(0, -0.087, 0.053), Vector3(0.059, 0.145, 0.079), polymer).rotation.x = -0.25
+	view.box(model, Vector3(0, -0.068, -0.047), Vector3(0.033, 0.017, 0.091), polymer)
+	view.box(model, Vector3(0, -0.050, -0.086), Vector3(0.030, 0.037, 0.013), polymer)
+	view.box(model, Vector3(0, -0.033, -0.024), Vector3(0.014, 0.037, 0.014), DARK).rotation.x = 0.24
+	view.box(slide, Vector3(0.013, 0.058, -0.057), Vector3(0.041, 0.006, 0.055), Color("#1b2022"))
+	for side in [-1, 1]:
+		for index in range(6):
+			view.box(slide, Vector3(side * 0.037, 0.030, 0.032 + index * 0.009),
+				Vector3(0.003, 0.039, 0.003), DARK).rotation.x = -0.14
+		for index in range(5):
+			view.box(model, Vector3(side * 0.030, -0.065 - index * 0.015, 0.061 + index * 0.003),
+				Vector3(0.002, 0.005, 0.053), DARK)
+	var magazine := part_at(model, "ReloadPart", Vector3(0, -0.158, 0.070))
+	view.box(magazine, Vector3(0, 0.047, 0), Vector3(0.043, 0.105, 0.057), STEEL)
+	view.box(magazine, Vector3.ZERO, Vector3(0.064, 0.015, 0.071), DARK)
+	if suppressed:
+		view.cylinder(model, Vector3(0, 0.022, -0.277), 0.026, 0.197, DARK).rotation.x = PI * 0.5
+		view.cylinder(model, Vector3(0, 0.022, -0.368), 0.027, 0.016, STEEL).rotation.x = PI * 0.5
+	view.cylinder(model, Equipment.tip(weapon), 0.010, 0.004, Color("#121617")).rotation.x = PI * 0.5
+
+static func revolver(view: Node3D, model: Node3D) -> void:
+	var frame := Color("#626970")
+	var grip := Color("#303338")
+	view.box(model, Vector3(0, 0.064, -0.096), Vector3(0.073, 0.039, 0.33), frame)
+	view.box(model, Vector3(0, -0.056, 0.036), Vector3(0.071, 0.105, 0.105), frame)
+	view.box(model, Vector3(0, -0.112, 0.061), Vector3(0.064, 0.126, 0.091), grip).rotation.x = -0.26
+	view.box(model, Vector3(0, -0.094, -0.049), Vector3(0.033, 0.017, 0.09), frame)
+	view.box(model, Vector3(0, -0.068, -0.092), Vector3(0.031, 0.061, 0.014), frame)
+	view.box(model, Vector3(0, -0.061, -0.025), Vector3(0.015, 0.048, 0.014), DARK).rotation.x = 0.29
+	view.box(model, Vector3(0, -0.004, -0.198), Vector3(0.062, 0.051, 0.156), frame)
+	view.cylinder(model, Vector3(0, 0.034, -0.199), 0.025, 0.163, STEEL).rotation.x = PI * 0.5
+	view.cylinder(model, Equipment.tip(Equipment.REVOLVER), 0.016, 0.004, DARK).rotation.x = PI * 0.5
+	var hinge := part_at(model, "ReloadPart", Vector3(-0.027, -0.048, -0.061))
+	var drum := part_at(hinge, "Cylinder", Vector3(0.027, 0.062, 0))
+	view.cylinder(drum, Vector3.ZERO, 0.051, 0.105, DARK).rotation.x = PI * 0.5
+	for index in range(8):
+		var phase := TAU * index / 8.0
+		var groove := Vector3(cos(phase), sin(phase), 0)
+		view.box(drum, groove * 0.050, Vector3(0.003, 0.011, 0.074), EDGE).rotation.z = phase
+		view.cylinder(drum, groove * 0.033 + Vector3.BACK * 0.054, 0.009, 0.005, Color("#a58551")).rotation.x = PI * 0.5
+	var hammer := part_at(model, "ChargingPart", Vector3(0, 0.039, 0.066))
+	view.box(hammer, Vector3(0, 0.018, 0), Vector3(0.025, 0.047, 0.026), DARK).rotation.x = 0.24
 
 static func support_gun(view: Node3D, model: Node3D, weapon: int) -> void:
 	var belt := weapon == Equipment.MG3
@@ -306,7 +365,7 @@ static func part_at(parent: Node3D, part_name: String, at: Vector3) -> Node3D:
 	parent.add_child(part)
 	return part
 
-static func pose_reload(model: Node3D, slot: int, phase: float) -> void:
+static func pose_reload(model: Node3D, slot: int, phase: float, empty: bool = false) -> void:
 	if slot == Equipment.DUAL:
 		pose_reload(model.get_node("LeftPistol"), 1, phase)
 		pose_reload(model.get_node("RightPistol"), 1, phase)
@@ -315,6 +374,9 @@ static func pose_reload(model: Node3D, slot: int, phase: float) -> void:
 	if part == null:
 		return
 	var rest: Vector3 = part.get_meta("rest")
+	if slot == Equipment.REVOLVER:
+		part.rotation.z = 1.18 * smoothstep(0.10, 0.27, phase) * (1.0 - smoothstep(0.69, 0.91, phase))
+		return
 	if slot in Equipment.SHOTGUNS:
 		part.visible = phase > 0.17 and phase < 0.88
 		part.position = rest + Vector3(0.08, -0.15, 0.06) * (1.0 - smoothstep(0.30, 0.85, phase))
@@ -333,10 +395,12 @@ static func pose_reload(model: Node3D, slot: int, phase: float) -> void:
 		part.rotation.x = 0.38 * withdrawn
 		var action: Node3D = model.get_node("ChargingPart")
 		var rack := smoothstep(0.74, 0.84, phase) * (1.0 - smoothstep(0.85, 0.96, phase))
-		action.position = action.get_meta("rest") + Vector3.BACK * (rack * 0.085)
+		var slide_locked := slot in [Equipment.GLOCK, Equipment.USP] and empty
+		var travel := 0.058 * (1.0 - smoothstep(0.75, 0.89, phase)) if slide_locked else rack * 0.085
+		action.position = action.get_meta("rest") + Vector3.BACK * travel
 		action.rotation.z = 0.0
 
-static func pose_action(model: Node3D, weapon: int, phase: float, sequence: int = 0) -> void:
+static func pose_action(model: Node3D, weapon: int, phase: float, sequence: int = 0, empty: bool = false) -> void:
 	if weapon == Equipment.DUAL:
 		var left := sequence % 2 != 0
 		pose_action(model.get_node("LeftPistol"), 1, phase if left else 1.0)
@@ -354,8 +418,11 @@ static func pose_action(model: Node3D, weapon: int, phase: float, sequence: int 
 		lift = smoothstep(0.04, 0.22, phase) * (1.0 - smoothstep(0.82, 1.0, phase))
 		travel = smoothstep(0.20, 0.50, phase) * (1.0 - smoothstep(0.54, 0.86, phase)) * 0.14
 	elif weapon == Equipment.REVOLVER:
-		var drum := model.get_node("Cylinder") as Node3D
-		drum.rotation.z = (sequence - 1 + smoothstep(0.24, 1.0, phase)) * TAU / 6.0
-		travel = 0.0
+		var drum := model.get_node("ReloadPart/Cylinder") as Node3D
+		drum.rotation.z = (sequence - 1 + smoothstep(0.05, 0.47, phase)) * TAU / 8.0
+		part.rotation.x = -0.37 * (1.0 - smoothstep(0.0, 0.32, phase))
+		return
+	elif empty and weapon in [Equipment.GLOCK, Equipment.USP]:
+		travel = 0.058
 	part.position = rest + Vector3(0, 0.031 * lift, travel)
 	part.rotation.z = 1.08 * lift

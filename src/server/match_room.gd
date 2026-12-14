@@ -23,7 +23,7 @@ const BOT_SEARCH_GOAL := 31
 const BOT_HUNT_GOAL := 32
 const BOT_PACK_GOAL := 33
 const BOT_REPAIR_GOAL := 34
-const BOT_SPRAY_WEAPONS := [0, Equipment.M4, Equipment.VSS, Equipment.UMP, Equipment.MG3, Equipment.MG]
+const BOT_SPRAY_WEAPONS := [0, Equipment.M4, Equipment.M4A4, Equipment.VSS, Equipment.UMP, Equipment.MG3, Equipment.MG]
 const BURN_HITS := 5
 const BURN_INTERVAL := 36
 const BURN_DAMAGE := 10
@@ -217,6 +217,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		equip_until = 0,
 		respawn = 0, waiting = false, life = old.get("life", 0) + 1, fire_held = false, shell_wait_fire = false,
 		vss_auto = old.get("vss_auto", false) if id > 0 else false,
+		glock_burst = old.get("glock_burst", false) if id > 0 else false, burst_left = 0,
 		path = PackedVector3Array(), nav_goal = -1, aim_after = 0, target = 0,
 		bot_ready_at = tick + posmod(id * 17, 28),
 		nav_point = Vector3.ZERO, nav_check = 0, route_epoch = -1, approach = Vector3.ZERO,
@@ -342,7 +343,7 @@ func enqueue(peer: int, packet: PackedByteArray) -> void:
 		var keys := packet.decode_u16(offset + 4)
 		var yaw := packet.decode_s16(offset + 6) * PI / 32767.0
 		var pitch := packet.decode_s16(offset + 8)
-		inbox[seq] = [keys, yaw, Equipment.decode_pitch(pitch), absi(pitch) >= Equipment.VSS_INPUT_OFFSET]
+		inbox[seq] = [keys, yaw, Equipment.decode_pitch(pitch), absi(pitch) >= Equipment.FIRE_MODE_INPUT_OFFSET]
 
 func advance() -> void:
 	Arena.select_map(map_id)
@@ -657,8 +658,6 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	actor.last_command_tick = tick
 	actor.yaw = cmd[1]
 	actor.pitch = cmd[2]
-	if id > 0 and cmd.size() > 3:
-		actor.vss_auto = cmd[3]
 	if actor.mount < 0 and map_id == Arena.TRENCH_MAP:
 		var look := Arena.clamp_gun_look(-actor.mount - 1, actor.yaw, actor.pitch)
 		actor.yaw = look.x
@@ -667,6 +666,7 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	if actor.mount == 0:
 		Arena.move(actor, keys, actor.yaw)
 		if actor.ladder != 0:
+			actor.burst_left = 0
 			actor.fire_held = bool(keys & Arena.FIRE)
 			return
 	else:
@@ -674,6 +674,7 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 		if actor.mount > 0 and actor.seat == 0:
 			return
 	if knocked or (id < 0 and tick < actor.flash_recover_until):
+		actor.burst_left = 0
 		actor.fire_held = bool(keys & Arena.FIRE)
 		actor.shell_wait_fire = false
 		return
@@ -686,6 +687,7 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	elif slot_mask & (1 << category):
 		slot = Equipment.selection(actor.loadout, category)
 	if slot != actor.weapon:
+		actor.burst_left = 0
 		actor.weapon = slot
 		actor.equip_until = tick + Equipment.equip_ticks(slot)
 		actor.cooldown = maxi(int(actor.cooldown), int(actor.equip_until)) if actor.throw_at > 0 else actor.equip_until
@@ -693,6 +695,11 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 		actor.shell_wait_fire = false
 		actor.cycle_until = 0
 		actor.throw_buttons = 0
+	if id > 0 and cmd.size() > 3:
+		if slot == Equipment.VSS:
+			actor.vss_auto = cmd[3]
+		elif slot == Equipment.GLOCK:
+			actor.glock_burst = cmd[3]
 	var throw_pressed := bool(keys & Arena.GRENADE)
 	var throwable := slot in Equipment.THROWN
 	var buttons := keys & (Arena.FIRE | Arena.AIM)
@@ -718,6 +725,7 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 		actor.fire_held = bool(keys & Arena.FIRE)
 		return
 	if tick < actor.equip_until or actor.throw_at > 0:
+		actor.burst_left = 0
 		return
 	if slot == Equipment.DRILL:
 		if keys & Arena.FIRE:
@@ -734,18 +742,24 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 		actor.magazines[slot] += transferred
 		actor.reserve[slot] -= transferred
 		actor.reload = 0
-	if (actor.reload == 0 and actor.magazines[slot] < capacity and actor.reserve[slot] > 0
+	if (actor.reload == 0 and actor.burst_left == 0 and actor.magazines[slot] < capacity and actor.reserve[slot] > 0
 			and (slot not in Equipment.MANUAL_ACTIONS or tick >= actor.cycle_until)):
 		if keys & Arena.RELOAD or actor.magazines[slot] == 0:
 			actor.reload = tick + Equipment.RELOAD[slot]
 
 	if actor.raise_ticks > 0:
 		return
-	var fire: bool = firing and (Equipment.automatic(slot, actor.vss_auto) or not actor.fire_held)
+	var fire: bool = actor.burst_left > 0 or (firing and (Equipment.automatic(slot, actor.vss_auto) or not actor.fire_held))
 	actor.fire_held = bool(keys & Arena.FIRE)
 	if fire and not actor.reload and tick >= actor.cooldown and actor.magazines[slot] > 0:
+		var interval := Equipment.fire_interval(slot, actor.vss_auto)
+		if slot == Equipment.GLOCK and (actor.glock_burst or actor.burst_left > 0):
+			if actor.burst_left == 0:
+				actor.burst_left = mini(Equipment.GLOCK_BURST_SIZE, actor.magazines[slot])
+			actor.burst_left -= 1
+			interval = Equipment.burst_delay(actor.burst_left)
 		actor.magazines[slot] -= 1
-		actor.cooldown = tick + Equipment.fire_interval(slot, actor.vss_auto)
+		actor.cooldown = tick + interval
 		shoot(id, actor, bool(keys & Arena.AIM))
 
 func step_shotgun(id: int, actor: Dictionary, keys: int, firing: bool) -> void:
@@ -781,7 +795,7 @@ func step_shotgun(id: int, actor: Dictionary, keys: int, firing: bool) -> void:
 func shoot(id: int, actor: Dictionary, aimed: bool) -> void:
 	var eye_position := Arena.sight_position(actor, actor.yaw)
 	var weapon: int = actor.weapon
-	actor.cycle_until = tick + Equipment.fire_interval(weapon, actor.vss_auto)
+	actor.cycle_until = actor.cooldown
 	var shells := weapon in Equipment.SHOTGUNS
 	var kick: Vector2 = actor.kick
 	var spread := Equipment.spread(weapon, aimed, actor.stance, actor.planar.length(),
@@ -2096,7 +2110,7 @@ func bot_search(id: int, actor: Dictionary, primary: int, lost_since: int) -> Ar
 func bot_fight(id: int, actor: Dictionary, enemy: Dictionary, aim: Vector3) -> Array:
 	var primary: int = actor.loadout[0] if (slot_mask & 1) != 0 else actor.loadout[1]
 	var shotgun := primary in Equipment.SHOTGUNS
-	var rushing := shotgun or primary == Equipment.UMP or (posmod(id, 4) == 1 and primary in [0, Equipment.M4])
+	var rushing := shotgun or primary == Equipment.UMP or (posmod(id, 4) == 1 and primary in [0, Equipment.M4, Equipment.M4A4])
 	var range_to_enemy := aim.length()
 	var engage := (13.5 if primary == Equipment.NOVA else 8.0) if shotgun else (14.0 if primary == Equipment.UMP else 18.0)
 	if rushing and range_to_enemy > engage and actor.mount == 0 and (shotgun or actor.hp > 58):
@@ -2131,7 +2145,9 @@ func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
 		Equipment.UMP: firing_range = 29.0
 		Equipment.MG3: firing_range = 51.0
 	if Equipment.slot_for(weapon) == 1:
-		firing_range = 31.0 if weapon in [Equipment.DEAGLE, Equipment.REVOLVER] else 21.0
+		firing_range = 31.0 if weapon in [Equipment.DEAGLE, Equipment.REVOLVER, Equipment.USP] else 21.0
+	if weapon == Equipment.GLOCK:
+		actor.glock_burst = range_to_enemy < (9.0 if style == 1 or style == 3 else 4.5)
 	var spray := bot_spray(id, actor, weapon, range_to_enemy)
 	if spray and not actor.spray_panic and tick >= actor.spray_switch:
 		actor.spray_switch = tick + 18
@@ -2164,7 +2180,7 @@ func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
 		fire_window = mini(22 if actor.vss_auto else 16, fire_window)
 	if range_to_enemy < 5.0:
 		fire_window = maxi(fire_window, 46)
-	var precision := weapon in Equipment.SNIPERS or weapon in [Equipment.DEAGLE, Equipment.REVOLVER, Equipment.VSS]
+	var precision := weapon in Equipment.SNIPERS or weapon in [Equipment.DEAGLE, Equipment.REVOLVER, Equipment.VSS, Equipment.USP]
 	var tolerance := 0.034 if precision else (0.105 if weapon in Equipment.SHOTGUNS else 0.067)
 	var vertical_error := absf(aim_pitch - pitch)
 	if (range_to_enemy <= firing_range and tick >= actor.aim_after and (spray or window < fire_window)
@@ -2599,7 +2615,8 @@ func snapshot() -> PackedByteArray:
 		out.put_u8(utility_charges(actor, actor.weapon) if throwable else actor.magazines[actor.weapon])
 		out.put_u8(0 if throwable else actor.reserve[actor.weapon])
 		out.put_u8(int(actor.reload != 0) | (int(actor.grenades_left > 0) << 1) | (int(actor.sprint) << 2)
-			| (int(actor.waiting) << 3) | (int(actor.air_tuck) << 4) | (int(actor.burn_left > 0) << 5) | (int(actor.vss_auto) << 6))
+			| (int(actor.waiting) << 3) | (int(actor.air_tuck) << 4) | (int(actor.burn_left > 0) << 5)
+			| (int(actor.vss_auto) << 6) | (int(actor.glock_burst) << 7))
 		out.put_u8(clampi(int(actor.reload) - tick, 0, 255))
 		out.put_u8(clampi(int(actor.equip_until) - tick, 0, 255))
 		out.put_u8(actor.down)

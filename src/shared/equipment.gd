@@ -1,5 +1,6 @@
 extends RefCounted
 
+const GLOCK := 1
 const LAUNCHER := 2
 const FRAG := 3
 const NOVA := 4
@@ -20,31 +21,36 @@ const FLASH := 18
 const AMMO_PACK := 19
 const MED_PACK := 20
 const DRILL := 21
+const USP := 22
+const M4A4 := 23
 const MAX_GRENADES := 2
 const REPAIR_RANGE := 2.85
-const NAMES := ["АК-47", "Пистолет", "РПГ-7", "Осколочная граната", "Nova", "XM1014",
-	"M4A1-S", "AWP", "SSG 08", "Desert Eagle", "Dual Berettas", "Револьвер", "Дымовая", "Молотов", "Станковый пулемёт",
-	"ВСС", "UMP-45", "MG3", "Светошумовая", "Ящик с боеприпасами", "Медкомплект", "Ремонтная дрель"]
-const SLOTS := [[0, NOVA, XM1014, M4, AWP, SSG, VSS, UMP, MG3], [1, DEAGLE, DUAL, REVOLVER],
+const NAMES := ["АК-47", "Glock-18", "РПГ-7", "Осколочная граната", "Nova", "XM1014",
+	"M4A1-S", "AWP", "SSG 08", "Desert Eagle", "Dual Berettas", "R8 Revolver", "Дымовая", "Молотов", "Станковый пулемёт",
+	"ВСС", "UMP-45", "MG3", "Светошумовая", "Ящик с боеприпасами", "Медкомплект", "Ремонтная дрель", "USP-S", "M4A4"]
+const SLOTS := [[0, NOVA, XM1014, M4, M4A4, AWP, SSG, VSS, UMP, MG3], [GLOCK, USP, DEAGLE, DUAL, REVOLVER],
 	[FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK], [LAUNCHER, AMMO_PACK, MED_PACK, DRILL]]
 const SLOT_NAMES := ["Основное", "Второе", "Метательный слот", "Спецснаряжение"]
-const DEFAULT := [0, 1, FRAG, LAUNCHER]
+const DEFAULT := [0, GLOCK, FRAG, LAUNCHER]
 const ALL := 15
 const SHOT_EVENT := 16
-const CAPACITY := [30, 12, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0]
-const RESERVE := [150, 48, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0]
-const COOLDOWN := [6, 12, 42, 0, 52, 18, 6, 86, 73, 15, 11, 28, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0]
+const CAPACITY := [30, 20, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0, 12, 30]
+const RESERVE := [150, 60, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0, 36, 90]
+const COOLDOWN := [6, 9, 42, 0, 52, 18, 6, 86, 73, 15, 11, 28, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0, 10, 5]
+const GLOCK_BURST_SIZE := 3
+const GLOCK_BURST_STEP := 3
+const GLOCK_BURST_RECOVERY := 18
 const VSS_AUTO_INTERVAL := 6
-const VSS_INPUT_OFFSET := 16384
-const RELOAD := [105, 72, 188, 0, 33, 30, 115, 176, 154, 105, 130, 131, 0, 0, 184, 116, 100, 242, 0, 0, 0, 0]
-const DAMAGE := [33, 26, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29, 28, 0, 0, 0, 0]
+const FIRE_MODE_INPUT_OFFSET := 16384
+const RELOAD := [105, 105, 188, 0, 33, 30, 115, 176, 154, 105, 130, 152, 0, 0, 184, 116, 100, 242, 0, 0, 0, 0, 113, 143]
+const DAMAGE := [33, 25, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29, 28, 0, 0, 0, 0, 32, 30]
 const SPEED := [146.0, 111.0, 51.0, 0.0, 114.0, 119.0, 154.0, 205.0, 180.0, 131.0, 111.0, 138.0, 0.0, 0.0, 150.0,
-	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0]
-const RECOIL := [0.026, 0.019, 0.052, 0.0, 0.057, 0.039, 0.017, 0.084, 0.061,
-	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0]
-const ACCURACY := [0.011, 0.021, 0.011, 0.0, 0.011, 0.028, 0.008, 0.003,
-	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0]
-const AUTOMATIC := [0, M4, XM1014, MG, UMP, MG3]
+	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0, 122.0, 158.0]
+const RECOIL := [0.026, 0.024, 0.052, 0.0, 0.057, 0.039, 0.017, 0.084, 0.061,
+	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.025]
+const ACCURACY := [0.011, 0.016, 0.011, 0.0, 0.011, 0.028, 0.008, 0.003,
+	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0, 0.0085, 0.010]
+const AUTOMATIC := [0, M4, M4A4, XM1014, MG, UMP, MG3]
 const SHOTGUNS := [NOVA, XM1014]
 const SNIPERS := [AWP, SSG]
 const SCOPED := [AWP, SSG, VSS]
@@ -53,7 +59,7 @@ const HAND_GRENADES := [FRAG, SMOKE, MOLOTOV, FLASH]
 const PACKS := [AMMO_PACK, MED_PACK]
 const THROWN := [FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK]
 const TOOLS := [FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK, DRILL]
-const SUPPRESSED := [M4, VSS]
+const SUPPRESSED := [M4, VSS, USP]
 
 static func automatic(weapon: int, vss_auto: bool) -> bool:
 	return weapon in AUTOMATIC or (weapon == VSS and vss_auto)
@@ -61,15 +67,18 @@ static func automatic(weapon: int, vss_auto: bool) -> bool:
 static func fire_interval(weapon: int, vss_auto: bool) -> int:
 	return VSS_AUTO_INTERVAL if weapon == VSS and vss_auto else COOLDOWN[weapon]
 
-static func encode_pitch(pitch: float, vss_auto: bool) -> int:
+static func burst_delay(remaining: int) -> int:
+	return GLOCK_BURST_STEP if remaining > 0 else GLOCK_BURST_RECOVERY
+
+static func encode_pitch(pitch: float, alternate_fire: bool) -> int:
 	var quantized := roundi(clampf(pitch, -1.45, 1.45) * 32767 / PI)
 	# Real pitch uses less than half the signed range. Reserve the unused extremes.
-	return quantized + (-VSS_INPUT_OFFSET if quantized < 0 else VSS_INPUT_OFFSET) if vss_auto else quantized
+	return quantized + (-FIRE_MODE_INPUT_OFFSET if quantized < 0 else FIRE_MODE_INPUT_OFFSET) if alternate_fire else quantized
 
 static func decode_pitch(encoded: int) -> float:
 	var quantized := encoded
-	if absi(encoded) >= VSS_INPUT_OFFSET:
-		quantized -= signi(encoded) * VSS_INPUT_OFFSET
+	if absi(encoded) >= FIRE_MODE_INPUT_OFFSET:
+		quantized -= signi(encoded) * FIRE_MODE_INPUT_OFFSET
 	return clampf(quantized * PI / 32767.0, -1.45, 1.45)
 const PELLET_COUNT := 8
 
@@ -182,6 +191,8 @@ static func damage_falloff(weapon: int, distance: float) -> float:
 		UMP: return lerpf(1.0, 0.52, smoothstep(15.0, 69.0, distance))
 		VSS: return lerpf(1.0, 0.59, smoothstep(28.0, 93.0, distance))
 		MG3: return lerpf(1.0, 0.68, smoothstep(42.0, 130.0, distance))
+		GLOCK: return lerpf(1.0, 0.52, smoothstep(12.0, 62.0, distance))
+		USP: return lerpf(1.0, 0.62, smoothstep(25.0, 87.0, distance))
 	return lerpf(1.0, 0.65, smoothstep(22.0 if slot_for(weapon) == 1 else 40.0, 112.0, distance))
 
 static func tip(weapon: int) -> Vector3:
@@ -190,6 +201,10 @@ static func tip(weapon: int) -> Vector3:
 		NOVA, XM1014: return Vector3(0, 0.025, -0.74)
 		AWP, SSG: return Vector3(0, 0.04, -0.91)
 		M4: return Vector3(0, 0.024, -0.83)
+		M4A4: return Vector3(0, 0.024, -0.75)
+		GLOCK: return Vector3(0, 0.020, -0.196)
+		USP: return Vector3(0, 0.022, -0.376)
+		REVOLVER: return Vector3(0, 0.034, -0.28)
 		VSS: return Vector3(0, 0.026, -0.72)
 		UMP: return Vector3(0, 0.028, -0.46)
 		MG3: return Vector3(0, 0.022, -0.83)

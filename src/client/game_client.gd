@@ -20,6 +20,8 @@ var server_address := ""
 var server_port := 0
 var connection_deadline := 0
 var vss_auto_selected := false
+var glock_burst_selected := false
+var predicted_burst_left := 0
 var supports_fire_mode := false
 var ping_refresh := 0.0
 
@@ -212,6 +214,7 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 			waiting = bool(equipment & 8),
 			air_tuck = bool(equipment & 16), burning = bool(equipment & 32), pressure = 0.0, cycle_remaining = 0,
 			vss_auto = bool(equipment & 64),
+			glock_burst = bool(equipment & 128),
 			reload_remaining = read.get_u8(), equip_remaining = read.get_u8(), down = read.get_u8(), recover = read.get_u8(),
 			quiet_ticks = read.get_u8(), raise_ticks = read.get_u8(), fall_yaw = read.get_16() * 0.0001,
 			drift = Vector2(read.get_16(), read.get_16()) * 0.01,
@@ -354,6 +357,8 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 		pending.pop_front()
 	if fresh:
 		vss_auto_selected = authority.vss_auto
+		glock_burst_selected = authority.glock_burst
+		predicted_burst_left = 0
 		yaw = authority.yaw
 		pitch = authority.pitch
 		weapon_slot = Equipment.slot_for(authority.weapon)
@@ -373,6 +378,7 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 		predicted_shot_count = maxi(predicted_shot_count, authority.shots_fired)
 	local = authority.duplicate()
 	local.vss_auto = vss_auto_selected
+	local.glock_burst = glock_burst_selected
 	local_quad = {}
 	if local.mount > 0 and local.seat == 0 and quads.has(local.mount):
 		local_quad = quads[local.mount].duplicate()
@@ -400,6 +406,8 @@ func reset_match() -> void:
 	room_code = ""
 	generation = 0
 	vss_auto_selected = false
+	glock_burst_selected = false
+	predicted_burst_left = 0
 	supports_fire_mode = false
 	command_id = 0
 	acknowledged_command = 0
@@ -489,6 +497,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					vss_auto_selected = not vss_auto_selected
 					local.vss_auto = vss_auto_selected
 					view.update_weapon_label(local)
+				elif supports_fire_mode and local.weapon == Equipment.GLOCK:
+					glock_burst_selected = not glock_burst_selected
+					local.glock_burst = glock_burst_selected
+					view.update_weapon_label(local)
 			KEY_F: interact_request.rpc_id(1, generation, Vector2(yaw, pitch))
 
 func request_deploy() -> void:
@@ -540,14 +552,25 @@ func predict() -> void:
 	var firing := bool(keys & Arena.FIRE)
 	var weapon := Equipment.MG if local.mount < 0 else Equipment.selection(loadout, weapon_slot)
 	var tube := weapon in Equipment.SHOTGUNS
-	if weapon not in Equipment.TOOLS and firing and (Equipment.automatic(weapon, vss_auto_selected) or not trigger_held) and command_id >= next_feedback \
+	if (weapon != Equipment.GLOCK or local.weapon != weapon or was_incapacitated or local.hp <= 0 or local.ladder != 0
+			or local.reload or keys & Arena.GRENADE or (local.mount > 0 and local.seat == 0)):
+		predicted_burst_left = 0
+	var available := int(local.ammo) - maxi(0, predicted_shot_count - int(local.shots_fired))
+	var wants_shot := predicted_burst_left > 0 or (firing and (Equipment.automatic(weapon, vss_auto_selected) or not trigger_held))
+	if weapon not in Equipment.TOOLS and wants_shot and command_id >= next_feedback \
 			and not was_incapacitated and local.raise_ticks == 0 and local.equip_remaining <= 0 \
 			and local.weapon == weapon and local.hp > 0 and local.down == 0 and local.recover == 0 and local.ladder == 0 \
 			and command_id - acknowledged_command <= 20 \
-			and local.ammo > maxi(0, predicted_shot_count - int(local.shots_fired)) \
-			and (tube or (not local.reload and (keys & Arena.RELOAD) == 0)):
+			and available > 0 \
+			and (tube or (not local.reload and ((keys & Arena.RELOAD) == 0 or predicted_burst_left > 0))):
+		var interval := Equipment.fire_interval(weapon, vss_auto_selected)
 		if ((local.mount <= 0 or local.seat == 1) and not (keys & Arena.GRENADE)
 				and not view.throw_gestures.has(multiplayer.get_unique_id())):
+			if weapon == Equipment.GLOCK and (glock_burst_selected or predicted_burst_left > 0):
+				if predicted_burst_left == 0:
+					predicted_burst_left = mini(Equipment.GLOCK_BURST_SIZE, available)
+				predicted_burst_left -= 1
+				interval = Equipment.burst_delay(predicted_burst_left)
 			var spread := Equipment.spread(weapon, bool(keys & Arena.AIM), local.stance, local.planar.length(),
 				local.mount == 0 and not Arena.grounded_at(local.p, local.v), aim_kick)
 			var pattern := Equipment.spread_offset(spread,
@@ -556,10 +579,11 @@ func predict() -> void:
 			predicted_shot_count += 1
 			aim_kick = Equipment.add_kick(aim_kick, weapon, predicted_shot_count, bool(keys & Arena.AIM), local.stance, aim_pressure)
 			aim_pressure = Equipment.shot_pressure(aim_pressure)
-		next_feedback = command_id + Equipment.fire_interval(weapon, vss_auto_selected)
+		next_feedback = command_id + interval
 	if local.raise_ticks == 0:
 		trigger_held = firing
-	pending.append([command_id, keys, yaw, pitch, supports_fire_mode and vss_auto_selected])
+	var alternate_fire := glock_burst_selected if weapon == Equipment.GLOCK else (weapon == Equipment.VSS and vss_auto_selected)
+	pending.append([command_id, keys, yaw, pitch, supports_fire_mode and alternate_fire])
 	if pending.size() > CLIENT_HISTORY:
 		pending.pop_front()
 	sent += 1

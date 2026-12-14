@@ -87,7 +87,8 @@ var minimap := TacticalMap.new()
 var full_map := TacticalMap.new()
 var tactical_open := false
 var gun_sounds: Dictionary = {}
-var distant_suppressed: Dictionary[int, AudioStreamWAV] = {}
+var distant_gun_sounds: Dictionary[int, AudioStreamWAV] = {}
+var glock_shots: Array[AudioStreamWAV] = []
 var reload_sounds: Dictionary = {}
 var world_audio_bus: StringName
 var flash_filter := AudioEffectLowPassFilter.new()
@@ -207,7 +208,11 @@ func _ready() -> void:
 	for kind in range(12):
 		sounds.append(make_sound(kind))
 	for weapon: int in Equipment.SUPPRESSED:
-		distant_suppressed[weapon] = WeaponAudio.suppressed_shot(weapon, false)
+		distant_gun_sounds[weapon] = WeaponAudio.suppressed_shot(weapon, false)
+	for weapon: int in [Equipment.GLOCK, Equipment.M4A4]:
+		distant_gun_sounds[weapon] = WeaponAudio.service_shot(weapon, false)
+	for variant in range(3):
+		glock_shots.append(WeaponAudio.service_shot(Equipment.GLOCK, true, variant))
 	for weapon in range(Equipment.NAMES.size()):
 		if weapon not in Equipment.TOOLS:
 			gun_sounds[weapon] = make_gun_sound(weapon)
@@ -1115,6 +1120,8 @@ func update_weapon_label(actor: Dictionary) -> void:
 	var name_text: String = Equipment.NAMES[actor.weapon]
 	if actor.weapon == Equipment.VSS and get_parent().supports_fire_mode:
 		name_text += " · %s [B]" % ("Авто" if actor.vss_auto else "Одиночный")
+	elif actor.weapon == Equipment.GLOCK and get_parent().supports_fire_mode:
+		name_text += " · %s [B]" % ("Очередь по 3" if actor.glock_burst else "Одиночный")
 	var ammo_text := str(actor.ammo) if actor.weapon in Equipment.THROWN else "%d / %d" % [actor.ammo, actor.reserve]
 	if actor.weapon == Equipment.DRILL:
 		ammo_text = "ЛКМ — ремонт"
@@ -1439,7 +1446,8 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 		if slot == display and grenade:
 			for piece: Node3D in weapons[slot].get_meta("throw_shell"):
 				piece.visible = not hand_throw or throw_time < Grenade.RELEASE_TICKS * Arena.TICK
-	Armory.pose_reload(held, shown, reload_progress if use_weapon else 0.0)
+	var empty: bool = shown == actor.weapon and actor.ammo == 0
+	Armory.pose_reload(held, shown, reload_progress if use_weapon else 0.0, empty)
 	if shown == Equipment.LAUNCHER:
 		held.get_node("LoadedRound").visible = actor.ammo > 0 and use_weapon
 	if shown == Equipment.DRILL and actor.repair_vehicle > 0:
@@ -1447,7 +1455,7 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 	if action_weapon == shown:
 		action_phase = minf(1.0, action_phase + delta * 60.0 / maxf(1.0, Equipment.COOLDOWN[shown]))
 	if reload_progress == 0.0:
-		Armory.pose_action(held, shown, cycle, action_sequence)
+		Armory.pose_action(held, shown, cycle, action_sequence, empty)
 		if manual_cycle and weapon_ready and cycle < 1.0:
 			if cycle >= 0.44 and (action_clicks & 1) == 0:
 				play_handling(shown, 2, Vector3.ZERO, true)
@@ -1784,10 +1792,11 @@ func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: fl
 		grenade.scale = Vector3.ONE * 0.68
 	elif grenade != null and throw_time >= Grenade.RELEASE_TICKS * Arena.TICK:
 		grenade.queue_free()
-	Armory.pose_reload(model.get_meta("weapon"), shown, reload if transition.phase > 0.86 else 0.0)
+	var empty: bool = shown == actor.weapon and actor.ammo == 0
+	Armory.pose_reload(model.get_meta("weapon"), shown, reload if transition.phase > 0.86 else 0.0, empty)
 	if reload == 0:
 		var phase := 1.0 - float(actor.cycle_remaining) / maxf(1.0, Equipment.COOLDOWN[shown]) if shown == actor.weapon else 1.0
-		Armory.pose_action(carried, shown, clampf(phase, 0.0, 1.0), actor.shots_fired)
+		Armory.pose_action(carried, shown, clampf(phase, 0.0, 1.0), actor.shots_fired, empty)
 	for side in ["Left", "Right"]:
 		var factor := -1.0 if side == "Left" else 1.0
 		var arm: Node3D = rig.get_node("Arm" + side)
@@ -2415,6 +2424,8 @@ func projectile_fired(id: int, shooter: int, own: bool, weapon: int, from: Vecto
 		if models.has(shooter):
 			models[shooter].set_meta("kick", 1.0)
 		sparks(from + velocity.normalized() * 0.52, velocity.normalized(), 4, 0.09, Color("#ffe8a5"), 3.2)
+	elif weapon in [Equipment.GLOCK, Equipment.USP, Equipment.M4A4]:
+		play_gun(weapon, from, true)
 	var advanced := Arena.world_hit(from, from + velocity * age)
 	if own and camera.to_local(advanced).z >= -0.20:
 		return
@@ -2812,7 +2823,10 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 		spatial.unit_size = 9
 		spatial.max_distance = 51 if weapon in Equipment.SUPPRESSED else 88
 		player = spatial
-	player.stream = distant_suppressed.get(weapon, gun_sounds[weapon]) if not local_shot else gun_sounds[weapon]
+	if local_shot:
+		player.stream = glock_shots.pick_random() if weapon == Equipment.GLOCK else gun_sounds[weapon]
+	else:
+		player.stream = distant_gun_sounds.get(weapon, gun_sounds[weapon])
 	player.bus = world_audio_bus
 	player.volume_db = (-12.0 if local_shot else -17.0) if weapon in Equipment.SUPPRESSED else (-7.0 if local_shot else -10.0)
 	if weapon == Equipment.VSS:
@@ -2825,6 +2839,10 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 func make_gun_sound(weapon: int) -> AudioStreamWAV:
 	if weapon in Equipment.SUPPRESSED:
 		return WeaponAudio.suppressed_shot(weapon, true)
+	if weapon == Equipment.GLOCK:
+		return glock_shots[0]
+	if weapon == Equipment.M4A4:
+		return WeaponAudio.service_shot(weapon, true)
 	var recording := "res://audio/shot_%s.wav" % GUN_RECORDINGS[weapon]
 	var source: AudioStreamWAV
 	if ResourceLoader.exists(recording):
