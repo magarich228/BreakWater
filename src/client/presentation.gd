@@ -66,6 +66,8 @@ var blood := BloodEffects.new()
 var pending_pools: Dictionary = {}
 var grenade_models: Dictionary = {}
 var zone_models: Dictionary = {}
+var body_fires: Dictionary[int, Node3D] = {}
+var burn_glow := 0.0
 var pack_models: Dictionary = {}
 var team_picker := OptionButton.new()
 var team_button := Button.new()
@@ -516,10 +518,13 @@ func make_interface() -> void:
 	damage_shader.code = """
 shader_type canvas_item;
 uniform float intensity = 0.0;
+uniform float burn = 0.0;
 void fragment() {
 	vec2 p = (UV * 2.0 - 1.0) * vec2(0.82, 0.90);
 	float rim = smoothstep(0.23, 1.18, length(p));
-	COLOR = vec4(0.67, 0.047, 0.065, intensity * (0.055 + 0.87 * rim));
+	float heat = burn * smoothstep(0.35, 1.0, length(p)) * (0.81 + 0.19 * sin(TIME * 12.0 + UV.x * 17.0));
+	COLOR = vec4(mix(vec3(0.67, 0.047, 0.065), vec3(1.0, 0.33, 0.045), heat),
+		max(intensity * (0.055 + 0.87 * rim), heat * 0.48));
 }
 """
 	damage_material.shader = damage_shader
@@ -929,6 +934,11 @@ func leave_room() -> void:
 	for cloud: Node3D in zone_models.values():
 		cloud.queue_free()
 	zone_models.clear()
+	for fire: Node3D in body_fires.values():
+		fire.queue_free()
+	body_fires.clear()
+	burn_glow = 0.0
+	damage_material.set_shader_parameter("burn", burn_glow)
 	for flag: MeshInstance3D in flags:
 		flag.material_override.albedo_color = NEUTRAL
 	announcement.text = ""
@@ -1063,6 +1073,7 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 	if not driving:
 		quad_camera_reach = 1.0
 	local_model.visible = not fallen and not ragdolls.has(own) and (driving or knock_view > 0.30)
+	sync_body_fire(own, local, local_model, driving or knock_view > 0.30)
 
 	camera_height = lerpf(camera_height, Arena.actor_eye(local),
 		1.0 - exp(-delta * 18.0))
@@ -1152,13 +1163,17 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 			before = actor
 		var pose := actor.duplicate()
 		pose.pitch = lerpf(before.pitch, actor.pitch, blend)
-		render_soldier(id, pose, before.p.lerp(actor.p, blend),
+		var model := render_soldier(id, pose, before.p.lerp(actor.p, blend),
 			lerp_angle(before.yaw, actor.yaw, blend), delta)
+		sync_body_fire(id, pose, model, model.position.distance_squared_to(camera.position) < 48.0 * 48.0)
 	for id: int in models.keys():
 		if id != own and not next.has(id):
 			models[id].queue_free()
 			models.erase(id)
 			remove_ragdoll(id)
+			if body_fires.has(id):
+				body_fires[id].queue_free()
+				body_fires.erase(id)
 	for id: int in pending_pools.keys():
 		var pending: Array = pending_pools[id]
 		pending[1] += delta
@@ -1177,6 +1192,8 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 	hurt_time = move_toward(hurt_time, 0.0, delta * 1.25)
 	hit_left = maxf(0, hit_left - delta)
 	damage_material.set_shader_parameter("intensity", damage_left)
+	burn_glow = move_toward(burn_glow, 1.0 if local.burning and not local.waiting else 0.0, delta * 4.0)
+	damage_material.set_shader_parameter("burn", burn_glow)
 	crosshair.impact = hit_left
 	crosshair.aimed = aiming
 	var angular_spread := Equipment.spread(local.weapon, aiming, local.stance, local.planar.length(),
@@ -2111,6 +2128,55 @@ func repair_sparks(at: Vector3) -> void:
 	sparks(at, Vector3.UP, 8, 0.18, Color("#ffd599"), 2.45)
 	positional_sound(11, at, -22.0)
 
+func sync_body_fire(id: int, actor: Dictionary, model: Node3D, visible_body: bool) -> void:
+	var active: bool = actor.burning and actor.hp > 0 and not actor.waiting and visible_body
+	if not body_fires.has(id):
+		if not active:
+			return
+		var fire := Node3D.new()
+		fire.add_child(body_fire_particles(false))
+		fire.add_child(body_fire_particles(true))
+		add_child(fire)
+		body_fires[id] = fire
+	var effect := body_fires[id]
+	if active:
+		if ragdolls.has(id):
+			var torso := ragdolls[id][0].get_child(0) as RigidBody3D
+			effect.position = torso.global_position
+		else:
+			effect.position = model.position + Vector3.UP * Arena.actor_eye(actor) * 0.55
+	for particles: CPUParticles3D in effect.get_children():
+		if particles.emitting != active:
+			particles.emitting = active
+
+func body_fire_particles(smoke: bool) -> CPUParticles3D:
+	var particles := CPUParticles3D.new()
+	particles.emitting = false
+	particles.local_coords = false
+	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	particles.amount = 7 if smoke else 18
+	particles.lifetime = 0.85 if smoke else 0.44
+	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	particles.emission_box_extents = Vector3(0.23, 0.30, 0.15)
+	particles.direction = Vector3.UP
+	particles.spread = 27.0
+	particles.initial_velocity_min = 0.60
+	particles.initial_velocity_max = 1.65
+	particles.gravity = Vector3.UP * (0.38 if smoke else 2.8)
+	particles.scale_amount_min = 0.6
+	particles.scale_amount_max = 1.3
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.66, 0.74) if smoke else Vector2(0.34, 0.56)
+	quad.material = smoke_material
+	particles.mesh = quad
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.18, 0.63, 1.0])
+	ramp.colors = PackedColorArray([Color(0.22, 0.18, 0.17, 0.0), Color(0.24, 0.20, 0.19, 0.56),
+		Color(0.24, 0.21, 0.20, 0.36), Color(0.29, 0.27, 0.26, 0.0)]) if smoke else PackedColorArray([
+		Color("#fff0a3"), Color("#ffb132"), Color(1.0, 0.25, 0.03, 0.82), Color(0.55, 0.13, 0.025, 0.0)])
+	particles.color_ramp = ramp
+	return particles
+
 func sync_zones(zones: Dictionary) -> void:
 	for id: int in zones:
 		if zone_models.has(id):
@@ -2549,6 +2615,8 @@ func combat_feedback(kind: int, heading: float, damages: int) -> void:
 			damage_left = maxf(damage_left, lerpf(0.075, 0.44, severity))
 			damage_heading = heading
 			hurt_time = 1.0
+		10:
+			damage_left = maxf(damage_left, 0.16)
 		1, 2:
 			hit_left = 0.48 if kind == 2 else 0.19
 			crosshair.eliminated = kind == 2

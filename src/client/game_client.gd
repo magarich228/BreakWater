@@ -203,7 +203,7 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 			hp = health, life = life, ammo = ammo, reserve = reserve,
 			reload = equipment & 1, grenade = bool(equipment & 2), sprint = bool(equipment & 4),
 			waiting = bool(equipment & 8),
-			air_tuck = bool(equipment & 16), pressure = 0.0, cycle_remaining = 0,
+			air_tuck = bool(equipment & 16), burning = bool(equipment & 32), pressure = 0.0, cycle_remaining = 0,
 			reload_remaining = read.get_u8(), equip_remaining = read.get_u8(), down = read.get_u8(), recover = read.get_u8(),
 			quiet_ticks = read.get_u8(), raise_ticks = read.get_u8(), fall_yaw = read.get_16() * 0.0001,
 			drift = Vector2(read.get_16(), read.get_16()) * 0.01,

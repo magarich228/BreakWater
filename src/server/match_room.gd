@@ -18,6 +18,9 @@ const BOT_GRENADE_INTERVAL := 6 * 60
 const KILL_CHAIN_TICKS := 8 * 60
 const BOT_COVER_GOAL := 30
 const BOT_SEARCH_GOAL := 31
+const BURN_HITS := 5
+const BURN_INTERVAL := 36
+const BURN_DAMAGE := 10
 
 var actors: Dictionary = {}
 var members: Dictionary = {}
@@ -199,6 +202,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		fire_escape = Vector3.ZERO, fire_escape_until = 0, fire_escape_repath = 0,
 		fire_detour = PackedVector3Array(), fire_detour_until = 0, fire_retry_at = 0,
 		fire_jump_until = 0, fire_jump_yaw = 0.0,
+		burn_left = 0, burn_at = 0, burn_source = 0,
 		bot_grenade_after = 0, flash_until = 0, flash_recover_until = 0, flash_retreat = Vector3.ZERO,
 		throw_target = 0, throw_target_life = 0,
 		air_tuck = false, ladder = 0, ladder_down = false, mount = 0, seat = 0, drive_keys = 0, last_interact = -600,
@@ -339,6 +343,7 @@ func advance() -> void:
 	update_grenades()
 	update_packs()
 	update_zones()
+	update_burning()
 
 	if tick % 6 == 0:
 		update_flags()
@@ -792,7 +797,7 @@ func projectile_damage(target: int, owner: int, weapon: int, amount: int, headsh
 	var push := heading * (5.0 if primary else 3.25) + Vector3.UP * (0.95 if primary else 0.65)
 	damage(target, owner, amount, push, (46 if primary else 36) if amount >= 22 else 0, weapon, headshot)
 
-func actor_hit(owner: int, from: Vector3, limit: Vector3) -> Array:
+func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0) -> Array:
 	var distance := from.distance_to(limit)
 	var result := limit
 	var target_id := 0
@@ -824,7 +829,7 @@ func actor_hit(owner: int, from: Vector3, limit: Vector3) -> Array:
 			]
 		for index in range(volumes.size()):
 			var body: AABB = volumes[index]
-			var contact: Variant = body.intersects_segment(local_from, local_to)
+			var contact: Variant = body.grow(padding).intersects_segment(local_from, local_to)
 			if contact != null and local_from.distance_to(contact) < distance:
 				distance = local_from.distance_to(contact)
 				result = origin + Vector3(contact).rotated(Vector3.UP, facing)
@@ -894,12 +899,13 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 	elif actor.down > 0:
 		var nudged: Vector2 = actor.drift + Vector2(impulse.x, impulse.z) * 0.27
 		actor.drift = nudged.limit_length(12.0)
-	if actor.down > 0:
+	if actor.down > 0 and weapon != Equipment.MOLOTOV:
 		actor.quiet_ticks = 0
 	if members.has(id):
 		var heading := atan2(impulse.x, impulse.z)
-		feedback.append([id, 0, heading, old_hp - actor.hp])
+		feedback.append([id, 10 if weapon == Equipment.MOLOTOV else 0, heading, old_hp - actor.hp])
 	if killed:
+		actor.burn_left = 0
 		actor.deaths += 1
 		if not attacker.is_empty():
 			attacker.kills += 1 if enemy else -1
@@ -916,7 +922,7 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 			headshot, killer_focus])
 	if not enemy:
 		return
-	if members.has(source):
+	if members.has(source) and (weapon != Equipment.MOLOTOV or killed):
 		feedback.append([source, 2 if killed else 1])
 	if not killed:
 		return
@@ -963,7 +969,16 @@ func update_grenades() -> void:
 			detonate(grenade)
 			grenades.remove_at(index)
 			continue
-		if Grenade.step(grenade, Arena.TICK, grenade.weapon == Equipment.MOLOTOV or grenade.weapon in Equipment.PACKS):
+		var before: Vector3 = grenade.p
+		var bottle: bool = grenade.weapon == Equipment.MOLOTOV
+		var landed := Grenade.step(grenade, Arena.TICK, bottle or grenade.weapon in Equipment.PACKS)
+		if bottle:
+			var hit := actor_hit(grenade.owner, before, grenade.p, Arena.GRENADE_RADIUS)
+			if hit[0] != 0:
+				ignite(actors[hit[0]], grenade.owner)
+				grenade.p = hit[1]
+				landed = true
+		if landed:
 			detonate(grenade)
 			grenades.remove_at(index)
 
@@ -1125,13 +1140,28 @@ func update_zones() -> void:
 		if tick >= zone.expires:
 			zones.remove_at(index)
 			continue
-		if zone.weapon != Equipment.MOLOTOV or tick % 24 != 0:
+		if zone.weapon != Equipment.MOLOTOV or tick % 6 != 0:
 			continue
-		for id: int in actors:
-			var actor: Dictionary = actors[id]
+		for actor: Dictionary in actors.values():
 			var feet: Vector3 = actor.p + Vector3.UP * 0.17
-			if actor.hp > 0 and fire_contains(zone.p, feet):
-				damage(id, zone.owner, 12, (feet - Vector3(zone.p)).normalized(), 0, Equipment.MOLOTOV)
+			if actor.hp > 0 and actor.burn_left == 0 and fire_contains(zone.p, feet):
+				ignite(actor, zone.owner)
+
+func ignite(actor: Dictionary, source: int) -> void:
+	if actor.burn_left > 0:
+		return
+	actor.burn_left = BURN_HITS
+	actor.burn_at = tick + BURN_INTERVAL
+	actor.burn_source = source
+
+func update_burning() -> void:
+	for id: int in actors:
+		var actor: Dictionary = actors[id]
+		if actor.hp <= 0 or actor.burn_left == 0 or tick < actor.burn_at:
+			continue
+		actor.burn_left -= 1
+		actor.burn_at += BURN_INTERVAL
+		damage(id, actor.burn_source, BURN_DAMAGE, Vector3.ZERO, 0, Equipment.MOLOTOV)
 
 func fire_contains(center: Vector3, feet: Vector3) -> bool:
 	return absf(feet.y - center.y) < 0.85 and feet.distance_squared_to(center) < 7.3 \
@@ -2242,7 +2272,7 @@ func snapshot() -> PackedByteArray:
 		out.put_u8(utility_charges(actor, actor.weapon) if throwable else actor.magazines[actor.weapon])
 		out.put_u8(0 if throwable else actor.reserve[actor.weapon])
 		out.put_u8(int(actor.reload != 0) | (int(actor.grenades_left > 0) << 1) | (int(actor.sprint) << 2)
-			| (int(actor.waiting) << 3) | (int(actor.air_tuck) << 4))
+			| (int(actor.waiting) << 3) | (int(actor.air_tuck) << 4) | (int(actor.burn_left > 0) << 5))
 		out.put_u8(clampi(int(actor.reload) - tick, 0, 255))
 		out.put_u8(clampi(int(actor.equip_until) - tick, 0, 255))
 		out.put_u8(actor.down)
