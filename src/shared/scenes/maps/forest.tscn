@@ -37438,7 +37438,7 @@ material_override = SubResource("StandardMaterial3D_uwch0")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk432" type="StaticBody3D" parent="Scenery" unique_id=346862794]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.976723, 11.647525, 62.02643)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.9767227, 11.5455208, 61.4264297)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -37612,7 +37612,7 @@ material_override = SubResource("StandardMaterial3D_54ptm")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk438" type="StaticBody3D" parent="Scenery" unique_id=2119109679]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -63.25247, 7.961979, -46.970234)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -62.9696236, 7.9021854, -47.2530785)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -37670,7 +37670,7 @@ material_override = SubResource("StandardMaterial3D_aeqyj")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk440" type="StaticBody3D" parent="Scenery" unique_id=1616762685]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.933815, 12.549286, 67.52013)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.3338146, 12.2996626, 67.5201263)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -37728,7 +37728,7 @@ material_override = SubResource("StandardMaterial3D_wu7ch")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk442" type="StaticBody3D" parent="Scenery" unique_id=168006952]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.54467, 6.196966, -19.697693)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16.3446693, 5.2040939, -19.6976929)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -38741,7 +38741,7 @@ material_override = SubResource("StandardMaterial3D_qgf20")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk479" type="StaticBody3D" parent="Scenery" unique_id=1196157240]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -67.05434, 3.657975, 79.01718)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -68.154335, 4.1125317, 77.1119232)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -39117,7 +39117,7 @@ material_override = SubResource("StandardMaterial3D_vnol0")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk493" type="StaticBody3D" parent="Scenery" unique_id=672621984]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 27.950653, 11.849687, -3.0119705)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 27.9506531, 11.7767868, -3.6119704)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -39421,7 +39421,7 @@ material_override = SubResource("StandardMaterial3D_r0yhs")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk504" type="StaticBody3D" parent="Scenery" unique_id=1787754342]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 35.32936, 5.7279477, 55.21196)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 35.0465164, 5.8053765, 55.4948044)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -39841,7 +39841,7 @@ material_override = SubResource("StandardMaterial3D_ovp3c")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk519" type="StaticBody3D" parent="Scenery" unique_id=1492661566]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44.144135, 9.668291, -28.449509)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42.744133, 9.4617634, -26.0246372)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -39899,7 +39899,7 @@ material_override = SubResource("StandardMaterial3D_fqkb7")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk521" type="StaticBody3D" parent="Scenery" unique_id=1251595797]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 45.701324, 9.760327, -30.330688)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 47.6065788, 9.0947838, -31.4306889)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -40116,7 +40116,7 @@ material_override = SubResource("StandardMaterial3D_28gh6")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk529" type="StaticBody3D" parent="Scenery" unique_id=1496154974]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -36.741676, 8.037278, -6.2132187)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -36.4416771, 7.8260589, -5.6936035)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -40362,7 +40362,7 @@ material_override = SubResource("StandardMaterial3D_gr1df")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk538" type="StaticBody3D" parent="Scenery" unique_id=1574744531]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.0798645, 12.613324, -1.5029907)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5798645, 12.3725185, -2.3690162)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -40391,7 +40391,7 @@ material_override = SubResource("StandardMaterial3D_l8uc8")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk539" type="StaticBody3D" parent="Scenery" unique_id=1385628]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.339584, 9.996506, 100.64998)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.5127897, 9.9491014, 100.5499802)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -40912,7 +40912,7 @@ material_override = SubResource("StandardMaterial3D_dar36")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk558" type="StaticBody3D" parent="Scenery" unique_id=290616513]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -82.20071, 9.325207, 31.684341)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -81.7764435, 9.2556553, 31.2600765)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -41331,7 +41331,7 @@ material_override = SubResource("StandardMaterial3D_ykel6")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk574" type="StaticBody3D" parent="Scenery" unique_id=360528324]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 37.79857, 5.0983386, 49.02893)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 38.0814133, 5.0480862, 48.7460861)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -41910,7 +41910,7 @@ material_override = SubResource("StandardMaterial3D_1n74b")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk595" type="StaticBody3D" parent="Scenery" unique_id=274870611]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 26.877647, 8.980223, -47.12595)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 26.8776474, 8.915597, -48.1259499)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -42300,7 +42300,7 @@ material_override = SubResource("StandardMaterial3D_a5dp8")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk610" type="StaticBody3D" parent="Scenery" unique_id=361595170]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -70.73754, 5.4170284, 70.03093)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -70.7375412, 5.0058427, 71.4309311)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -42329,7 +42329,7 @@ material_override = SubResource("StandardMaterial3D_6k4j0")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk611" type="StaticBody3D" parent="Scenery" unique_id=1218315467]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 94.91965, 5.8870983, 92.43411)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 94.9196472, 6.2123795, 92.034111)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -42734,7 +42734,7 @@ material_override = SubResource("StandardMaterial3D_wj02d")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk626" type="StaticBody3D" parent="Scenery" unique_id=770513791]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -71.83287, 9.808735, -43.881935)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -72.2469788, 10.7458439, -45.4274178)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -42908,7 +42908,7 @@ material_override = SubResource("StandardMaterial3D_jkcx5")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk632" type="StaticBody3D" parent="Scenery" unique_id=273821225]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -49.664276, 10.669151, -49.154877)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -50.8233871, 10.2477989, -48.8442955)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -43081,7 +43081,7 @@ material_override = SubResource("StandardMaterial3D_y3d2w")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk639" type="StaticBody3D" parent="Scenery" unique_id=1490432920]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -72.4493, 10.241788, 39.92462)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -72.9493027, 10.7353315, 40.7906456)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -43168,7 +43168,7 @@ material_override = SubResource("StandardMaterial3D_vc0wo")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk642" type="StaticBody3D" parent="Scenery" unique_id=325950840]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -52.354023, 7.689001, 96.48895)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -53.1540222, 8.3552227, 97.8745956)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -43226,7 +43226,7 @@ material_override = SubResource("StandardMaterial3D_mslfs")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk644" type="StaticBody3D" parent="Scenery" unique_id=973053358]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 57.623276, 11.464125, -61.428944)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 60.2213516, 11.4022989, -62.9289436)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -43342,7 +43342,7 @@ material_override = SubResource("StandardMaterial3D_1uk4p")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk648" type="StaticBody3D" parent="Scenery" unique_id=779383107]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18.987274, 15.660846, -63.286583)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20.5327549, 15.2494106, -62.8724709)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -43776,7 +43776,7 @@ material_override = SubResource("StandardMaterial3D_wr0qt")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk664" type="StaticBody3D" parent="Scenery" unique_id=567501794]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 76.98851, 14.977905, 40.135284)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 77.0402756, 15.1323652, 40.3284683)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -43819,7 +43819,7 @@ material_override = SubResource("StandardMaterial3D_jupyy")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk666" type="StaticBody3D" parent="Scenery" unique_id=1966130593]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.272064, 8.953218, 60.22194)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.2720642, 9.1357737, 63.0219383)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -44050,7 +44050,7 @@ material_override = SubResource("StandardMaterial3D_7lf15")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk675" type="StaticBody3D" parent="Scenery" unique_id=568730152]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.789993, 6.180937, -60.9688)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20.3899937, 6.2641854, -62.0080299)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -45279,7 +45279,7 @@ material_override = SubResource("StandardMaterial3D_lbat0")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk721" type="StaticBody3D" parent="Scenery" unique_id=2006006858]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -19.671196, 18.300222, -70.07918)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20.2507515, 18.1632214, -69.9238892)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -45438,7 +45438,7 @@ material_override = SubResource("StandardMaterial3D_sxoxg")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk727" type="StaticBody3D" parent="Scenery" unique_id=1566919881]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -67.12268, 2.946528, 82.0553)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -65.8498917, 2.616554, 83.3280869)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -46176,7 +46176,7 @@ material_override = SubResource("StandardMaterial3D_o6bn6")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk754" type="StaticBody3D" parent="Scenery" unique_id=1515664494]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -52.381905, 9.05238, -54.09512)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -50.6498528, 9.6870203, -53.0951195)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -46451,7 +46451,7 @@ material_override = SubResource("StandardMaterial3D_popu5")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk764" type="StaticBody3D" parent="Scenery" unique_id=990360185]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -55.0391, 7.762226, -52.5902)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -56.1982117, 7.2912807, -52.2796173)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -46625,7 +46625,7 @@ material_override = SubResource("StandardMaterial3D_va8ir")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk770" type="StaticBody3D" parent="Scenery" unique_id=578885385]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 54.0439, 6.0643644, -34.483154)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 54.0438995, 7.2979279, -37.2831535)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -46712,7 +46712,7 @@ material_override = SubResource("StandardMaterial3D_g4nbn")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk773" type="StaticBody3D" parent="Scenery" unique_id=157025028]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -70.49827, 8.079296, -41.218124)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -70.291214, 7.6367416, -40.445385)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -46741,7 +46741,7 @@ material_override = SubResource("StandardMaterial3D_5n8xi")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk774" type="StaticBody3D" parent="Scenery" unique_id=1998759932]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 57.38002, 6.425457, -34.653633)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 58.1800194, 6.2893481, -34.6536331)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -46857,7 +46857,7 @@ material_override = SubResource("StandardMaterial3D_g67yf")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk778" type="StaticBody3D" parent="Scenery" unique_id=534917915]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 73.05798, 10.516834, -94.71071)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 73.006218, 10.577981, -94.9038925)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -47001,7 +47001,7 @@ material_override = SubResource("StandardMaterial3D_8wbrj")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk784" type="StaticBody3D" parent="Scenery" unique_id=1314485062]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -59.911556, 6.1234484, -59.272152)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -61.2971954, 6.2939715, -58.4721527)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -47160,7 +47160,7 @@ material_override = SubResource("StandardMaterial3D_esrcy")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk790" type="StaticBody3D" parent="Scenery" unique_id=436279078]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24.06311, 9.745207, 69.44467)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24.2045326, 9.7238798, 69.3032532)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -47189,7 +47189,7 @@ material_override = SubResource("StandardMaterial3D_32vv1")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk791" type="StaticBody3D" parent="Scenery" unique_id=2140854542]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16.675224, 16.833744, -63.07861)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16.2509594, 16.5427418, -62.6543465)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -47492,7 +47492,7 @@ material_override = SubResource("StandardMaterial3D_mdjbb")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk803" type="StaticBody3D" parent="Scenery" unique_id=429758941]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 57.435455, 15.487069, 82.482285)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 60.0354538, 14.2347622, 82.4822845)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -47694,7 +47694,7 @@ material_override = SubResource("StandardMaterial3D_75ce7")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk811" type="StaticBody3D" parent="Scenery" unique_id=1681170355]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.613121, 11.290007, 21.194077)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.9131212, 11.4661875, 20.6744614)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -47781,7 +47781,7 @@ material_override = SubResource("StandardMaterial3D_7fukr")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk814" type="StaticBody3D" parent="Scenery" unique_id=2039267378]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.660324, 7.6376896, 99.60353)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.3080282, 7.0427098, 99.2411804)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -47853,7 +47853,7 @@ material_override = SubResource("StandardMaterial3D_uof5i")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk817" type="StaticBody3D" parent="Scenery" unique_id=1267237400]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -25.517418, 16.414293, -71.561165)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26.2174187, 15.9876804, -70.348732)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -48258,7 +48258,7 @@ material_override = SubResource("StandardMaterial3D_tryo2")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk832" type="StaticBody3D" parent="Scenery" unique_id=623601855]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28.667755, 4.6617837, -16.829987)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -29.7677555, 4.7027884, -18.7352428)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -48461,7 +48461,7 @@ material_override = SubResource("StandardMaterial3D_ap3h6")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk839" type="StaticBody3D" parent="Scenery" unique_id=495277581]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -67.83487, 5.2891836, -94.27982)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -67.6278152, 5.2300172, -93.5070801)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -48939,7 +48939,7 @@ material_override = SubResource("StandardMaterial3D_3jt78")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk856" type="StaticBody3D" parent="Scenery" unique_id=1511534671]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 89.42003, 7.5286283, -44.288113)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 89.3164978, 7.2973952, -43.901741)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -49026,7 +49026,7 @@ material_override = SubResource("StandardMaterial3D_o48tk")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk859" type="StaticBody3D" parent="Scenery" unique_id=1632444731]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -69.194626, 9.279188, -42.889996)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -69.0393372, 9.008462, -42.3104401)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -49069,7 +49069,7 @@ material_override = SubResource("StandardMaterial3D_3w6yh")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk861" type="StaticBody3D" parent="Scenery" unique_id=202963680]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 95.04768, 7.541326, -17.948883)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 94.4476852, 7.2046628, -18.9881134)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -49604,7 +49604,7 @@ material_override = SubResource("StandardMaterial3D_qpp4a")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk881" type="StaticBody3D" parent="Scenery" unique_id=1299742791]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -84.44147, 11.1655445, 4.2336273)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -85.9971008, 10.9587545, 2.6779923)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -49720,7 +49720,7 @@ material_override = SubResource("StandardMaterial3D_ykffp")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk885" type="StaticBody3D" parent="Scenery" unique_id=1072187532]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36.31317, 9.596456, 99.0504)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36.1199875, 9.636692, 99.1021652)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -49749,7 +49749,7 @@ material_override = SubResource("StandardMaterial3D_0mpl8")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk886" type="StaticBody3D" parent="Scenery" unique_id=765472321]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 75.46184, 13.809111, 39.329117)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 74.7690201, 13.9148998, 39.7291183)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -50053,7 +50053,7 @@ material_override = SubResource("StandardMaterial3D_3a07t")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk897" type="StaticBody3D" parent="Scenery" unique_id=727349763]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.792549, 10.876379, 65.4212)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.4461389, 10.7933655, 65.2212067)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -50545,7 +50545,7 @@ material_override = SubResource("StandardMaterial3D_as85j")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk915" type="StaticBody3D" parent="Scenery" unique_id=141031526]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -66.44014, 4.3357882, -95.842804)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -65.8401413, 4.2060857, -95.842804)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -50849,7 +50849,7 @@ material_override = SubResource("StandardMaterial3D_xjdkd")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk926" type="StaticBody3D" parent="Scenery" unique_id=2143471137]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -99.87641, 5.275404, -18.783043)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -100.135231, 5.2923636, -19.7489681)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -51616,7 +51616,7 @@ material_override = SubResource("StandardMaterial3D_e8wh2")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk954" type="StaticBody3D" parent="Scenery" unique_id=708930639]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 69.479324, 4.7187743, -44.55431)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 70.0588837, 4.7129107, -44.7096024)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -51645,7 +51645,7 @@ material_override = SubResource("StandardMaterial3D_wxw73")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk955" type="StaticBody3D" parent="Scenery" unique_id=1717251]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -27.213074, 7.202437, -94.463326)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -27.013073, 7.2186069, -94.4633255)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -51804,7 +51804,7 @@ material_override = SubResource("StandardMaterial3D_on87a")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk961" type="StaticBody3D" parent="Scenery" unique_id=1483832764]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.014526, 7.7408285, 35.35547)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.0245771, 8.0453873, 36.345417)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -51905,7 +51905,7 @@ material_override = SubResource("StandardMaterial3D_rlg0d")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk965" type="StaticBody3D" parent="Scenery" unique_id=195836432]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.505257, 5.4906626, 34.565475)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16.9052563, 4.9684629, 34.5654755)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -51963,7 +51963,7 @@ material_override = SubResource("StandardMaterial3D_edbo4")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk967" type="StaticBody3D" parent="Scenery" unique_id=981568783]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 97.03352, 12.872423, 5.0387115)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 96.8335266, 12.8398495, 5.3851218)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -51992,7 +51992,7 @@ material_override = SubResource("StandardMaterial3D_y3cyx")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk968" type="StaticBody3D" parent="Scenery" unique_id=1162587539]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -47.787518, 10.123812, -48.34824)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -48.5875168, 9.5624418, -46.9626007)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -52585,7 +52585,7 @@ material_override = SubResource("StandardMaterial3D_8lwbb")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk990" type="StaticBody3D" parent="Scenery" unique_id=263958521]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.042877, 6.965983, -29.20021)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.6572361, 7.7872872, -30.0002098)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -52686,7 +52686,7 @@ material_override = SubResource("StandardMaterial3D_70dpx")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk994" type="StaticBody3D" parent="Scenery" unique_id=1253743474]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5981903, 11.708141, 0.40776062)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.7981904, 12.0825014, 1.7934014)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -52816,7 +52816,7 @@ material_override = SubResource("StandardMaterial3D_0fjdg")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk999" type="StaticBody3D" parent="Scenery" unique_id=184834776]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -48.683407, 8.090305, 96.27722)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -48.2834053, 8.107625, 96.2772217)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -52946,7 +52946,7 @@ material_override = SubResource("StandardMaterial3D_sjt4i")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1004" type="StaticBody3D" parent="Scenery" unique_id=1364717549]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 55.928864, 10.170525, -62.229893)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 54.37323, 9.819375, -63.7855263)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -52975,7 +52975,7 @@ material_override = SubResource("StandardMaterial3D_7n3iq")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1005" type="StaticBody3D" parent="Scenery" unique_id=1614274229]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -73.46564, 14.365832, 49.694687)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -73.2656403, 14.2375145, 49.6946869)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -53336,7 +53336,7 @@ material_override = SubResource("StandardMaterial3D_tt62f")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1019" type="StaticBody3D" parent="Scenery" unique_id=278152854]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -60.405415, 7.047472, -32.353714)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -60.5607071, 6.9741015, -32.9332695)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -53423,7 +53423,7 @@ material_override = SubResource("StandardMaterial3D_gjsrf")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1022" type="StaticBody3D" parent="Scenery" unique_id=2038765982]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -53.08901, 5.432807, 95.00841)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -54.6478539, 4.7831817, 94.1084061)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -53481,7 +53481,7 @@ material_override = SubResource("StandardMaterial3D_04k2g")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1024" type="StaticBody3D" parent="Scenery" unique_id=396426354]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 35.751495, 7.2327356, 96.74353)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.7514954, 7.2423139, 96.7435303)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -53510,7 +53510,7 @@ material_override = SubResource("StandardMaterial3D_xrtou")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1025" type="StaticBody3D" parent="Scenery" unique_id=959532011]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -60.55569, 4.408197, 71.36635)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -60.8385353, 4.5427318, 71.0835037)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -53568,7 +53568,7 @@ material_override = SubResource("StandardMaterial3D_xifkm")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1027" type="StaticBody3D" parent="Scenery" unique_id=13724634]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.2670517, 5.5233026, -77.327354)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.9564688, 5.4814696, -76.1682434)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -53669,7 +53669,7 @@ material_override = SubResource("StandardMaterial3D_y5e6b")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1031" type="StaticBody3D" parent="Scenery" unique_id=1648263375]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.107803, 6.4375544, -20.016502)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15.8048592, 5.3820305, -21.7135582)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -53698,7 +53698,7 @@ material_override = SubResource("StandardMaterial3D_wx3xi")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1032" type="StaticBody3D" parent="Scenery" unique_id=1890824246]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 47.00621, 14.102039, -40.014736)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.1401863, 14.6432819, -40.5147362)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -53756,7 +53756,7 @@ material_override = SubResource("StandardMaterial3D_d0ydu")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1034" type="StaticBody3D" parent="Scenery" unique_id=899587294]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 51.698074, 8.639981, -34.91754)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 51.1323891, 9.263526, -35.4832268)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -53915,7 +53915,7 @@ material_override = SubResource("StandardMaterial3D_1pfnj")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk1040" type="StaticBody3D" parent="Scenery" unique_id=2114080254]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42.276947, 9.876326, -27.006058)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 41.276947, 10.178812, -27.0060577)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -54118,7 +54118,7 @@ material_override = SubResource("StandardMaterial3D_fq6dr")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1047" type="StaticBody3D" parent="Scenery" unique_id=890647030]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -83.257164, 14.073165, -8.963501)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -83.257164, 14.0407953, -9.1635008)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -54219,7 +54219,7 @@ material_override = SubResource("StandardMaterial3D_4xg8q")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1051" type="StaticBody3D" parent="Scenery" unique_id=862202611]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -36.69108, 7.698986, -8.820953)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -35.6910782, 7.4976301, -8.8209534)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -54320,7 +54320,7 @@ material_override = SubResource("StandardMaterial3D_dht66")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1055" type="StaticBody3D" parent="Scenery" unique_id=1442578956]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -84.49754, 9.693474, 35.21434)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -83.9975433, 9.941925, 36.0803642)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -54450,7 +54450,7 @@ material_override = SubResource("StandardMaterial3D_xkjvy")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1060" type="StaticBody3D" parent="Scenery" unique_id=952592495]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -60.563526, 5.4736013, 65.39865)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -59.2112312, 5.590663, 65.0363007)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -55043,7 +55043,7 @@ material_override = SubResource("StandardMaterial3D_m58wm")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1082" type="StaticBody3D" parent="Scenery" unique_id=935348622]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -66.900024, 8.42374, 34.90927)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -65.9340973, 8.2705727, 34.6504517)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -55202,7 +55202,7 @@ material_override = SubResource("StandardMaterial3D_bw6tn")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1088" type="StaticBody3D" parent="Scenery" unique_id=20982699]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.540764, 10.422005, -58.425137)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.3283281, 9.6307106, -57.7251358)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -55694,7 +55694,7 @@ material_override = SubResource("StandardMaterial3D_ofjtg")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1106" type="StaticBody3D" parent="Scenery" unique_id=349890405]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 92.759674, 5.502925, 94.26642)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 92.6596756, 5.6941738, 94.0932159)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -55983,7 +55983,7 @@ material_override = SubResource("StandardMaterial3D_k3b1s")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1117" type="StaticBody3D" parent="Scenery" unique_id=940380485]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24.963211, 15.950466, -71.08452)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -25.2220306, 15.8138008, -70.1185913)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -56128,7 +56128,7 @@ material_override = SubResource("StandardMaterial3D_tco3l")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1122" type="StaticBody3D" parent="Scenery" unique_id=1251895760]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36.037903, 3.8034248, 49.60446)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36.0379028, 3.650985, 48.8044624)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -56678,7 +56678,7 @@ material_override = SubResource("StandardMaterial3D_bklv6")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1142" type="StaticBody3D" parent="Scenery" unique_id=1525910604]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -58.553623, 4.047771, 73.69232)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -59.1193085, 3.8562598, 74.2580109)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -56707,7 +56707,7 @@ material_override = SubResource("StandardMaterial3D_d1ewu")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1143" type="StaticBody3D" parent="Scenery" unique_id=1537860560]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.576775, 7.583852, 35.53427)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.176775, 6.9056983, 35.5342712)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -56765,7 +56765,7 @@ material_override = SubResource("StandardMaterial3D_wiu1p")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1145" type="StaticBody3D" parent="Scenery" unique_id=417492625]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 96.425766, 8.546416, -16.36309)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 97.4157181, 8.3389721, -17.3530407)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -57720,7 +57720,7 @@ material_override = SubResource("StandardMaterial3D_aco3l")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1180" type="StaticBody3D" parent="Scenery" unique_id=2030056448]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -75.81895, 14.929277, 46.56111)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -75.6118927, 14.4712172, 45.788372)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -57749,7 +57749,7 @@ material_override = SubResource("StandardMaterial3D_ebvha")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1181" type="StaticBody3D" parent="Scenery" unique_id=802164727]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -99.26865, 5.379574, -25.900337)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -100.2345734, 5.946486, -26.1591568)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -58139,7 +58139,7 @@ material_override = SubResource("StandardMaterial3D_mn3d6")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk1196" type="StaticBody3D" parent="Scenery" unique_id=1932751308]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -84.81706, 7.937204, 35.453796)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -85.3966217, 7.850162, 35.6090889)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -58501,7 +58501,7 @@ material_override = SubResource("StandardMaterial3D_q1nio")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1209" type="StaticBody3D" parent="Scenery" unique_id=1069043530]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -29.873032, 9.689729, -35.087265)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -29.4071579, 10.2633333, -36.8259315)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -58588,7 +58588,7 @@ material_override = SubResource("StandardMaterial3D_j41vm")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1212" type="StaticBody3D" parent="Scenery" unique_id=1008903429]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -30.32866, 6.0606723, -95.416046)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -30.3286591, 6.0057864, -97.0160446)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -58689,7 +58689,7 @@ material_override = SubResource("StandardMaterial3D_ehs22")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk1216" type="StaticBody3D" parent="Scenery" unique_id=526218574]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.423584, 6.21565, 45.750305)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.423584, 5.8825827, 43.7503052)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -58834,7 +58834,7 @@ material_override = SubResource("StandardMaterial3D_kg185")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1221" type="StaticBody3D" parent="Scenery" unique_id=330395494]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 78.597534, 9.065487, -92.65919)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 78.9975357, 9.0246887, -92.6591873)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -58950,7 +58950,7 @@ material_override = SubResource("StandardMaterial3D_tnr7i")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1225" type="StaticBody3D" parent="Scenery" unique_id=947466008]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -38.49429, 7.1966934, -6.9142227)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -39.1672173, 6.011085, -4.4028158)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -58979,7 +58979,7 @@ material_override = SubResource("StandardMaterial3D_yw22g")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1226" type="StaticBody3D" parent="Scenery" unique_id=292735257]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -33.99379, 5.6307325, -94.25439)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34.4937897, 5.4543338, -95.1204147)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -59080,7 +59080,7 @@ material_override = SubResource("StandardMaterial3D_s0wno")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk1230" type="StaticBody3D" parent="Scenery" unique_id=357770859]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.0009537, 4.7101107, -78.98075)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5868433, 4.9889598, -80.5262299)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -59196,7 +59196,7 @@ material_override = SubResource("StandardMaterial3D_858c3")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1234" type="StaticBody3D" parent="Scenery" unique_id=1245681784]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.131142, 13.505478, -75.538956)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.8311415, 13.4690685, -76.7513885)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -59283,7 +59283,7 @@ material_override = SubResource("StandardMaterial3D_swah4")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1237" type="StaticBody3D" parent="Scenery" unique_id=1857942895]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -61.516685, 7.38673, -22.370255)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -61.2338409, 7.4095278, -22.6530972)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -60050,7 +60050,7 @@ material_override = SubResource("StandardMaterial3D_eth3d")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1265" type="StaticBody3D" parent="Scenery" unique_id=318526155]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 47.786972, 6.9963007, -28.413353)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 48.5869713, 6.6127567, -28.413353)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -60354,7 +60354,7 @@ material_override = SubResource("StandardMaterial3D_6mqj6")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1276" type="StaticBody3D" parent="Scenery" unique_id=896336152]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44.441376, 7.015253, 46.921204)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.6131554, 7.3066235, 50.0121651)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -60455,7 +60455,7 @@ material_override = SubResource("StandardMaterial3D_34xo3")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1280" type="StaticBody3D" parent="Scenery" unique_id=750168691]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -64.51532, 8.743703, -42.734917)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -63.7153206, 8.7843523, -44.1205559)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -60614,7 +60614,7 @@ material_override = SubResource("StandardMaterial3D_gs35y")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1286" type="StaticBody3D" parent="Scenery" unique_id=975727360]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.9539413, 15.530019, 11.364365)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.2539415, 15.532342, 10.8447495)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -60672,7 +60672,7 @@ material_override = SubResource("StandardMaterial3D_io5tn")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1288" type="StaticBody3D" parent="Scenery" unique_id=818306751]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 35.84735, 5.279608, 52.55333)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 32.7563896, 5.8843317, 53.3815498)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -61149,7 +61149,7 @@ material_override = SubResource("StandardMaterial3D_3atvc")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1306" type="StaticBody3D" parent="Scenery" unique_id=1770132684]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.982414, 14.500149, -75.06274)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.5412598, 15.1792946, -75.962738)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -61178,7 +61178,7 @@ material_override = SubResource("StandardMaterial3D_svnoj")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1307" type="StaticBody3D" parent="Scenery" unique_id=381458704]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -57.40169, 4.801444, 69.84627)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -57.1016922, 5.0220842, 69.3266525)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -62062,7 +62062,7 @@ material_override = SubResource("StandardMaterial3D_pboy4")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1338" type="StaticBody3D" parent="Scenery" unique_id=203255981]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.825104, 10.625565, -29.182312)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 40.8251038, 11.9058409, -29.182312)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -62322,7 +62322,7 @@ material_override = SubResource("StandardMaterial3D_4t6le")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1348" type="StaticBody3D" parent="Scenery" unique_id=1885276922]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44.343765, 8.816076, -26.126595)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.6366577, 8.979845, -25.419487)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -62409,7 +62409,7 @@ material_override = SubResource("StandardMaterial3D_hn7oo")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1351" type="StaticBody3D" parent="Scenery" unique_id=2138598398]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 50.26776, 8.217144, -24.324638)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 52.5859833, 8.2567396, -23.703474)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -62640,7 +62640,7 @@ material_override = SubResource("StandardMaterial3D_85qnn")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1360" type="StaticBody3D" parent="Scenery" unique_id=715067192]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 83.57646, 6.788215, -42.961975)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 81.9764633, 6.7594805, -42.9619751)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -62698,7 +62698,7 @@ material_override = SubResource("StandardMaterial3D_qaudh")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1362" type="StaticBody3D" parent="Scenery" unique_id=797156510]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -68.801285, 8.02043, 38.5916)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -66.0966949, 6.9046412, 37.8669052)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -62770,7 +62770,7 @@ material_override = SubResource("StandardMaterial3D_8i7fm")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1365" type="StaticBody3D" parent="Scenery" unique_id=1872651612]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -71.80874, 3.5391908, 94.8533)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -72.2746124, 3.5934367, 96.5919647)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -62871,7 +62871,7 @@ material_override = SubResource("StandardMaterial3D_ldrnl")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk1369" type="StaticBody3D" parent="Scenery" unique_id=2127604845]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.696144, 11.496412, 47.463074)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.889329, 11.4984169, 47.5148392)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -62900,7 +62900,7 @@ material_override = SubResource("StandardMaterial3D_bxr8b")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1370" type="StaticBody3D" parent="Scenery" unique_id=1352796589]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -77.97157, 17.28074, -7.7530136)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -78.2821579, 17.3485947, -6.5939026)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -63074,7 +63074,7 @@ material_override = SubResource("StandardMaterial3D_iemqw")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1376" type="StaticBody3D" parent="Scenery" unique_id=51920903]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 55.74977, 11.4571, -64.29288)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 55.8497696, 11.4446344, -64.4660797)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -63190,7 +63190,7 @@ material_override = SubResource("StandardMaterial3D_esxy0")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1380" type="StaticBody3D" parent="Scenery" unique_id=611132973]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 50.08966, 11.489794, -37.88607)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 48.8896599, 11.3483238, -35.8076096)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -63262,7 +63262,7 @@ material_override = SubResource("StandardMaterial3D_6k4qn")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk1383" type="StaticBody3D" parent="Scenery" unique_id=1968128175]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -51.799473, 6.4905705, 59.802704)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -51.4994736, 6.4011459, 60.322319)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -63349,7 +63349,7 @@ material_override = SubResource("StandardMaterial3D_shkjy")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1386" type="StaticBody3D" parent="Scenery" unique_id=455087512]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -97.22269, 4.78121, -27.665298)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -97.2226868, 4.702806, -30.0652981)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -63884,7 +63884,7 @@ material_override = SubResource("StandardMaterial3D_u3t41")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1406" type="StaticBody3D" parent="Scenery" unique_id=1638567598]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 96.41301, 8.79068, -15.29966)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 97.6130066, 8.8911066, -15.2996597)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -64029,7 +64029,7 @@ material_override = SubResource("StandardMaterial3D_wqeq3")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1411" type="StaticBody3D" parent="Scenery" unique_id=1208432870]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 51.080917, 11.56631, -1.5077286)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 51.6503181, 12.6183014, -3.6327653)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -64564,7 +64564,7 @@ material_override = SubResource("StandardMaterial3D_lmw1t")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk1431" type="StaticBody3D" parent="Scenery" unique_id=678473341]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -27.257011, 7.4244413, -34.694954)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26.657011, 7.2818213, -34.6949539)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -65042,7 +65042,7 @@ material_override = SubResource("StandardMaterial3D_g8crq")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1448" type="StaticBody3D" parent="Scenery" unique_id=2054386677]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15.03685, 5.98979, -17.635307)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15.5564651, 5.8833113, -17.3353081)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -65100,7 +65100,7 @@ material_override = SubResource("StandardMaterial3D_jbq1o")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1450" type="StaticBody3D" parent="Scenery" unique_id=36744300]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.74884, 6.9299593, -56.364937)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.976099, 6.8697367, -56.1578827)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -65216,7 +65216,7 @@ material_override = SubResource("StandardMaterial3D_ewrl5")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1454" type="StaticBody3D" parent="Scenery" unique_id=1936160258]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.10498, 11.797178, 65.45357)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.1150312, 11.7604008, 66.4435196)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -65433,7 +65433,7 @@ material_override = SubResource("StandardMaterial3D_djja3")
 mesh = SubResource("ArrayMesh_a6pxv")
 
 [node name="Trunk1462" type="StaticBody3D" parent="Scenery" unique_id=1148406396]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -61.25789, 0.9507339, 79.08667)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -62.2478371, 0.9844838, 80.076622)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"
@@ -65505,7 +65505,7 @@ material_override = SubResource("StandardMaterial3D_0jdby")
 mesh = SubResource("SphereMesh_0fw7l")
 
 [node name="Trunk1465" type="StaticBody3D" parent="Scenery" unique_id=881099578]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 60.6483, 6.072489, -29.034935)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 60.5068779, 6.0737543, -29.1763573)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "Trunk"

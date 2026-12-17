@@ -7,7 +7,7 @@ const Equipment = preload("res://src/shared/equipment.gd")
 const Hull = preload("res://src/shared/maps/map_hull.gd")
 const TRENCH_MAP := 2
 const MAP_NAMES := ["Недострой", "Сосновый рубеж", "Серая линия"]
-const LOBBY_PROTOCOL := 833
+const LOBBY_PROTOCOL := 834
 const MAX_ACTORS := 32
 const MAX_BOTS := MAX_ACTORS - 1
 const SPAWN_AUTO := -2
@@ -141,7 +141,17 @@ static func floor_height(point: Vector3, limit: float, margin: float = ACTOR_RAD
 	return support
 
 static func grounded_at(point: Vector3, vertical: float) -> bool:
-	return vertical <= 0.04 and point.y <= floor_height(point, point.y + FLOOR_EPSILON) + FLOOR_EPSILON
+	return vertical <= 0.04 and has_foot_support(point, ACTOR_RADIUS)
+
+static func has_foot_support(point: Vector3, radius: float) -> bool:
+	if point.y <= floor_height(point, point.y + FLOOR_EPSILON, radius) + FLOOR_EPSILON:
+		return true
+	if map_id != 1:
+		return false
+	# Rock descent can stop the feet on a steep face that floor_height
+	# deliberately excludes from walkable slopes. Allow jumping off it.
+	var below := point - Vector3.UP * FLOOR_EPSILON
+	return not clip_rock_descent(point + Vector3.UP * 0.006, below, radius).is_equal_approx(below)
 
 static func body_height(stance: int) -> float:
 	return [STANDING_HEIGHT, CROUCH_HEIGHT, 0.59][stance]
@@ -342,7 +352,7 @@ static func move(state: Dictionary, keys: int, yaw: float) -> void:
 				state.air_tuck = false
 				return
 	var support_radius := DOWN_SUPPORT_RADIUS if knocked else ACTOR_RADIUS
-	var grounded: bool = state.v <= 0.04 and p.y <= floor_height(p, p.y + FLOOR_EPSILON, support_radius) + FLOOR_EPSILON
+	var grounded: bool = state.v <= 0.04 and has_foot_support(p, support_radius)
 	var stance := 0
 	if keys & CROUCH:
 		stance = 1
