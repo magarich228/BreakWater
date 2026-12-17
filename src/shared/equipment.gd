@@ -11,6 +11,8 @@ const SSG := 8
 const DEAGLE := 9
 const DUAL := 10
 const REVOLVER := 11
+const HAMMER_TICKS := 12
+const FAN_TICKS := 24
 const SMOKE := 12
 const MOLOTOV := 13
 const MG := 14
@@ -46,7 +48,7 @@ const RELOAD := [105, 105, 188, 0, 33, 30, 115, 176, 154, 105, 130, 152, 0, 0, 1
 const DAMAGE := [33, 25, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29, 28, 0, 0, 0, 0, 32, 30]
 const SPEED := [146.0, 111.0, 51.0, 0.0, 114.0, 119.0, 154.0, 205.0, 180.0, 131.0, 111.0, 138.0, 0.0, 0.0, 150.0,
 	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0, 122.0, 158.0]
-const RECOIL := [0.026, 0.024, 0.052, 0.0, 0.057, 0.039, 0.017, 0.084, 0.061,
+const RECOIL := [0.026, 0.024, 0.052, 0.0, 0.057, 0.048, 0.017, 0.084, 0.061,
 	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.020]
 const ACCURACY := [0.011, 0.016, 0.011, 0.0, 0.011, 0.028, 0.008, 0.003,
 	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0, 0.0085, 0.010]
@@ -143,9 +145,13 @@ static func movement_scale(weapon: int) -> float:
 
 static func recover_kick(kick: Vector2, weapon: int) -> Vector2:
 	var decay := clampf(float(RECOIL[weapon]) * 1.15 / maxf(12, COOLDOWN[weapon] * 0.78), 0.00145, 0.004)
+	if weapon in [DEAGLE, REVOLVER]:
+		decay = 0.00225 if weapon == DEAGLE else 0.00155
 	return kick.move_toward(Vector2.ZERO, decay)
 
 static func recover_pressure(pressure: float, weapon: int) -> float:
+	if weapon in [DEAGLE,REVOLVER]:
+		return maxf(0.0,pressure - 0.31/(46.0 if weapon==DEAGLE else 59.0))
 	return maxf(0.0, pressure - 1.0 / maxf(45.0, COOLDOWN[weapon] * 2.8))
 
 static func shot_pressure(pressure: float) -> float:
@@ -161,7 +167,7 @@ static func add_kick(kick: Vector2, weapon: int, sequence: int, aimed: bool, sta
 	var rise := strength * (0.91 + 0.36 * pressure) * (1.0 - smoothstep(0.08, 0.21, kick.y) * 0.60)
 	return Vector2(clampf(kick.x + side, -0.092, 0.092), minf(kick.y + rise, 0.25))
 
-static func spread(weapon: int, aimed: bool, stance: int, speed: float, airborne: bool, kick: Vector2) -> float:
+static func spread(weapon: int, aimed: bool, stance: int, speed: float, airborne: bool, kick: Vector2, pressure := 0.0, fan := false) -> float:
 	var pistol := slot_for(weapon) == 1
 	var result: float = ACCURACY[weapon] * (1.38 if pistol else 1.16)
 	if aimed:
@@ -169,6 +175,10 @@ static func spread(weapon: int, aimed: bool, stance: int, speed: float, airborne
 	result *= 0.73 if stance > 0 else 1.0
 	var movement := smoothstep(0.45, 6.25, speed)
 	result += movement * (0.034 if pistol else 0.033) + kick.length() * (0.15 if pistol else 0.105)
+	if weapon in [DEAGLE,REVOLVER]:
+		result += minf(0.082,pressure*0.145+kick.length()*0.22)
+		if weapon==REVOLVER and fan:
+			result += 0.067
 	if airborne:
 		result += 0.053
 	if weapon in SNIPERS and not aimed:

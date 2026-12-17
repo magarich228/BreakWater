@@ -4,7 +4,7 @@ const Arena = preload("res://src/shared/arena.gd")
 const Rules = preload("res://src/shared/match_rules.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
-const Presentation = preload("res://src/client/presentation.gd")
+const Presentation = preload("res://src/client/world.tscn")
 const UpdateClient = preload("res://src/client/update_client.gd")
 const CLIENT_HISTORY := 120
 const LOOK_SENSITIVITY := 0.0039
@@ -44,6 +44,8 @@ var grenade_pressed := false
 var finished := false
 var next_feedback := 0
 var trigger_held := false
+var hammer := 0
+var fan := false
 var dual_click_until := -1
 var correction := Vector3.ZERO
 var previous_prediction := Vector3.ZERO
@@ -67,7 +69,7 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_connected)
 	multiplayer.connection_failed.connect(_connection_failed)
 	multiplayer.server_disconnected.connect(_lost)
-	view = Presentation.new()
+	view = Presentation.instantiate()
 	add_child(view)
 	updates.name = "Updates"
 	add_child(updates)
@@ -278,7 +280,7 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 				view.projectile_fired(sequence, subject, subject == own_id, kind - Equipment.SHOT_EVENT, from, hit, age, detail)
 			else:
 				match kind:
-					3: view.show_blast(from)
+					3: view.show_blast(from,detail,hit)
 					4: view.projectile_impact(subject, detail, from, hit)
 					5: view.show_death(subject, from, hit)
 					6: view.begin_throw(subject, detail, age, hit.x > 0.5)
@@ -329,6 +331,45 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 		if mode == Rules.DEATHMATCH and read.get_available_bytes() >= packs.size() * 4:
 			for supply: Dictionary in packs.values():
 				supply.owner = read.get_32()
+	if read.get_available_bytes() >= actors.size() * 4:
+		for actor: Dictionary in actors.values():
+			actor.fall_spin = Vector3(read.get_8(), read.get_8(), read.get_8()) / 27.0
+			actor.fall_force = read.get_u8() / 255.0
+	if read.get_available_bytes() >= actors.size() * 7:
+		for actor: Dictionary in actors.values():
+			actor.impact_segment = read.get_u8()
+			actor.impact_offset = Vector3(read.get_8(), read.get_8(), read.get_8()) / 120.0
+			actor.impact_dir = Vector3(read.get_8(), read.get_8(), read.get_8()) / 120.0
+	if read.get_available_bytes() >= actors.size():
+		for actor: Dictionary in actors.values():
+			actor.body_hit = read.get_u8()
+	if read.get_available_bytes() > 0:
+		var waves := mini(read.get_u8(), floori(read.get_available_bytes() / 23.0))
+		for _wave in waves:
+			var id := read.get_32()
+			var origin := Vector3(read.get_16(), read.get_16(), read.get_16()) * 0.01
+			var feet := Vector3(read.get_16(), read.get_16(), read.get_16()) * 0.01
+			var motion := Vector3(read.get_16(), read.get_16(), read.get_16()) * 0.01
+			var power := read.get_u8() / 255.0
+			if actors.has(id):
+				actors[id].blast_origin = origin
+				actors[id].blast_feet = feet
+				actors[id].blast_motion = motion
+				actors[id].blast_power = power
+	if read.get_available_bytes()>0:
+		var bodies := mini(read.get_u8(),floori(read.get_available_bytes()/74.0))
+		for _body in bodies:
+			var id := read.get_32()
+			if not actors.has(id):
+				return
+			var bones: Array[Transform3D] = []
+			for _segment in 10:
+				var offset := Vector3(read.get_8(),read.get_8(),read.get_8())/60.0
+				var rotation := Quaternion(read.get_8(),read.get_8(),read.get_8(),read.get_8())
+				if rotation.length_squared()<1:
+					return
+				bones.append(Transform3D(Basis(rotation.normalized()),actors[id].p+offset))
+			actors[id].bones = bones
 	finished = winner >= 0
 	frames.append({tick = tick, actors = actors, grenades = grenades, quads = quads, time = Time.get_ticks_usec()})
 	while frames.size() > 10:
@@ -387,10 +428,14 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 	local = authority.duplicate()
 	local.vss_auto = vss_auto_selected
 	local.glock_burst = glock_burst_selected
+	local.fan = fan
 	local_quad = {}
 	if local.mount > 0 and local.seat == 0 and quads.has(local.mount):
 		local_quad = quads[local.mount].duplicate()
-	if local.hp > 0 and not fresh and not finished:
+	if local.down or local.hp<=0:
+		correction = Vector3.ZERO
+		previous_prediction = local.p
+	elif local.hp > 0 and not fresh and not finished:
 		for cmd: Array in pending:
 			simulate_input(cmd[1], cmd[2])
 		var error: Vector3 = old_position - local.p
@@ -426,6 +471,8 @@ func reset_match() -> void:
 	finished = false
 	next_feedback = 0
 	trigger_held = false
+	hammer = 0
+	fan = false
 	dual_click_until = -1
 	pending.clear()
 	frames.clear()
@@ -515,6 +562,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					glock_burst_selected = not glock_burst_selected
 					local.glock_burst = glock_burst_selected
 					view.update_weapon_label(local)
+				elif local.weapon == Equipment.REVOLVER:
+					fan = not fan
+					local.fan = fan
+					view.update_weapon_label(local)
 			KEY_F: interact_request.rpc_id(1, generation, Vector2(yaw, pitch))
 
 func request_deploy() -> void:
@@ -582,13 +633,18 @@ func predict() -> void:
 		predicted_burst_left = 0
 	var available := int(local.ammo) - maxi(0, predicted_shot_count - int(local.shots_fired))
 	var wants_shot := predicted_burst_left > 0 or (firing and (Equipment.automatic(weapon, vss_auto_selected) or not trigger_held))
+	if weapon == Equipment.REVOLVER and not fan:
+		hammer = hammer+1 if firing and command_id>=next_feedback and local.weapon==weapon and not local.reload and local.equip_remaining<=0 and not was_incapacitated and local.raise_ticks==0 and not local.ladder else 0
+		wants_shot = hammer>=Equipment.HAMMER_TICKS
+	else:
+		hammer = 0
 	if weapon not in Equipment.TOOLS and wants_shot and command_id >= next_feedback \
 			and not was_incapacitated and local.raise_ticks == 0 and local.equip_remaining <= 0 \
 			and local.weapon == weapon and local.hp > 0 and local.down == 0 and local.recover == 0 and local.ladder == 0 \
 			and command_id - acknowledged_command <= 20 \
 			and available > 0 \
 			and (tube or (not local.reload and ((keys & Arena.RELOAD) == 0 or predicted_burst_left > 0))):
-		var interval := Equipment.fire_interval(weapon, vss_auto_selected, predicted_shot_count)
+		var interval := Equipment.FAN_TICKS if weapon == Equipment.REVOLVER and fan else Equipment.fire_interval(weapon, vss_auto_selected, predicted_shot_count)
 		if ((local.mount <= 0 or local.seat == 1) and not (keys & Arena.GRENADE)
 				and not view.throw_gestures.has(multiplayer.get_unique_id())):
 			if weapon == Equipment.GLOCK and (glock_burst_selected or predicted_burst_left > 0):
@@ -597,7 +653,7 @@ func predict() -> void:
 				predicted_burst_left -= 1
 				interval = Equipment.burst_delay(predicted_burst_left)
 			var spread := Equipment.spread(weapon, bool(keys & Arena.AIM), local.stance, local.planar.length(),
-				local.mount == 0 and not Arena.grounded_at(local.p, local.v), aim_kick)
+				local.mount == 0 and not Arena.grounded_at(local.p, local.v), aim_kick,aim_pressure,fan)
 			var pattern := Equipment.spread_offset(spread,
 				hash(Vector3i(multiplayer.get_unique_id(), command_id, predicted_shot_count)))
 			view.local_fire(weapon, command_id, local, yaw + aim_kick.x + pattern.x, pitch + aim_kick.y + pattern.y)
@@ -608,7 +664,7 @@ func predict() -> void:
 		next_feedback = command_id + interval
 	if local.raise_ticks == 0:
 		trigger_held = firing
-	var alternate_fire := glock_burst_selected if weapon == Equipment.GLOCK else (weapon == Equipment.VSS and vss_auto_selected)
+	var alternate_fire := fan if weapon == Equipment.REVOLVER else glock_burst_selected if weapon == Equipment.GLOCK else (weapon == Equipment.VSS and vss_auto_selected)
 	pending.append([command_id, keys, yaw, pitch, supports_fire_mode and alternate_fire])
 	if pending.size() > CLIENT_HISTORY:
 		pending.pop_front()
@@ -625,6 +681,8 @@ func predict() -> void:
 	receive_input.rpc_id(1, generation, packet.data_array)
 
 func simulate_input(keys: int, heading: float) -> void:
+	if local.down > 0:
+		return
 	if not local_quad.is_empty():
 		Vehicle.step(local_quad, keys)
 		local.p = Vehicle.seat(local_quad, false)
@@ -632,6 +690,7 @@ func simulate_input(keys: int, heading: float) -> void:
 		Arena.move(local, keys, heading)
 
 func _process(delta: float) -> void:
+	view.refresh_fps(delta)
 	if connection_deadline > 0 and Time.get_ticks_msec() >= connection_deadline:
 		_connection_failed()
 	if connected:

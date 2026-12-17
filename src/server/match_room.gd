@@ -1,10 +1,12 @@
 extends RefCounted
 
+const HitRegions = preload("res://src/shared/entities/hit_regions.gd")
 const Arena = preload("res://src/shared/arena.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const Layout = preload("res://src/shared/maps/construction_layout.gd")
 const Forest = preload("res://src/shared/maps/forest_layout.gd")
 const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
+const Fields = preload("res://src/shared/entities/fields.gd")
 const Grenade = preload("res://src/shared/entities/grenade_flight.gd")
 const Navigation = preload("res://src/server/navigation.gd")
 const Rules = preload("res://src/shared/match_rules.gd")
@@ -18,15 +20,14 @@ const MED_BUDGET := 96
 const AMMO_BUDGET := 96
 const BOT_GRENADE_INTERVAL := 6 * 60
 const KILL_CHAIN_TICKS := 8 * 60
+const BOT_HEARD_GOAL := 29
 const BOT_COVER_GOAL := 30
 const BOT_SEARCH_GOAL := 31
 const BOT_HUNT_GOAL := 32
 const BOT_PACK_GOAL := 33
 const BOT_REPAIR_GOAL := 34
 const BOT_SPRAY_WEAPONS := [0, Equipment.M4, Equipment.M4A4, Equipment.VSS, Equipment.UMP, Equipment.MG3, Equipment.MG]
-const BURN_HITS := 5
-const BURN_INTERVAL := 36
-const BURN_DAMAGE := 10
+const BURN_INTERVAL := 24
 
 var actors: Dictionary = {}
 var members: Dictionary = {}
@@ -40,6 +41,8 @@ var round_number := 1
 var round_started := 0
 var restart_at := 0
 var tick := 0
+const BodyWorld = preload("res://src/server/body_world.gd")
+var body_world: BodyWorld
 var player_limit: int
 var mode: int
 var round_ticks: int
@@ -74,8 +77,8 @@ func _init(capacity: int, seconds: int = 3, allowed: int = Equipment.ALL, chosen
 	owners.fill(-1)
 	progress.resize(owners.size())
 	if map_id == 1:
-		for index in range(Forest.ATV_SPAWNS.size()):
-			var at: Vector2 = Forest.ATV_SPAWNS[index]
+		for index in range(Forest.atv_spawns.size()):
+			var at: Vector2 = Forest.atv_spawns[index]
 			var yaw := -1.0 if at.x < 0 else 2.1
 			var point := Vector3(at.x, 0, at.y)
 			point.y = Vehicle.ground_wheels(point, yaw)
@@ -204,7 +207,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		base_yaw = 0.0 if team == 0 else PI
 	return {
 		p = base, v = 0.0, stance = 0, team = team, down = 0, drift = Vector2.ZERO,
-		recover = 0, quiet_ticks = 0, fall_yaw = 0.0, sprint = false, raise_ticks = 0,
+		recover = 0, quiet_ticks = 0, fall_yaw = 0.0, fall_spin = Vector3.ZERO, fall_force = 0.0, impact_segment = HitRegions.NONE, impact_offset = Vector3.ZERO, impact_dir = Vector3.ZERO, body_hit = 0, blast_tick = -1000, corpse_hit_after = 0, crouch_after = 0, high_angle_until = 0, sprint = false, raise_ticks = 0,
 		planar = Vector2.ZERO, lean = 0.0, chain = 0, last_kill = -1000,
 		yaw = base_yaw, pitch = 0.0, hp = 100,
 		ack = old.get("ack", 0), inbox = old.get("inbox", {}), gap = 0,
@@ -215,7 +218,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		weapon = Equipment.first_weapon(kit, slot_mask), loadout = kit.duplicate(),
 		magazines = Equipment.CAPACITY.duplicate(), reserve = Equipment.RESERVE.duplicate(), reload = 0, cooldown = 0,
 		equip_until = 0,
-		respawn = 0, waiting = false, life = old.get("life", 0) + 1, fire_held = false, shell_wait_fire = false,
+		respawn = 0, waiting = false, life = old.get("life", 0) + 1, fire_held = false, hammer = 0, fan = false, shell_wait_fire = false,
 		vss_auto = old.get("vss_auto", false) if id > 0 else false,
 		glock_burst = old.get("glock_burst", false) if id > 0 else false, burst_left = 0, dual_left = false,
 		path = PackedVector3Array(), nav_goal = -1, aim_after = 0, target = 0,
@@ -232,7 +235,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		fire_escape = Vector3.ZERO, fire_escape_until = 0, fire_escape_repath = 0,
 		fire_detour = PackedVector3Array(), fire_detour_until = 0, fire_retry_at = 0,
 		fire_jump_until = 0, fire_jump_yaw = 0.0,
-		burn_left = 0, burn_at = 0, burn_source = 0,
+		burn_left = 0.0, burn_speed = 0.0, in_fire_until = 0, burn_at = 0, burn_source = 0,
 		bot_grenade_after = 0, flash_until = 0, flash_recover_until = 0, flash_retreat = Vector3.ZERO,
 		hunt_at = 0, hunt_point = Vector3.ZERO,
 		throw_target = 0, throw_target_life = 0,
@@ -249,6 +252,7 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 		support = {}, support_check = 0,
 		impact_heading = 0.0, impact_after = 0, impact_until = 0,
 		heard_heading = 0.0, heard_after = 0, heard_until = 0, heard_location = Vector3.ZERO, heard_check = 0,
+		heard_commit_until = 0, heard_travel_after = 0,
 		cover_point = Vector3.ZERO, cover_yaw = 0.0, cover_until = 0, cover_check = 0, cover_settled = false, under_fire_until = 0,
 		smoke_goal = Vector3.ZERO, smoke_move_after = 0, smoke_move_until = 0,
 		vehicle_goal = Vector3.ZERO, rally_after = 0, return_quad = 0,
@@ -260,15 +264,9 @@ func spawn_position(id: int, team: int, spawn_choice: int = Arena.SPAWN_AUTO) ->
 		var point := best_spawn(DeathmatchSpawns.sample(18), team, 18)
 		return point if point.is_finite() else Arena.base_spawn(team)
 	var home: Array[Vector3] = []
-	if map_id == Arena.TRENCH_MAP:
-		var spawns := Arena.Trench.home_spawns(team)
-		for index in range(spawns.size()):
-			home.append(spawns[posmod(id + index, spawns.size())])
-	else:
-		for index in range(9):
-			var lane := posmod(id + index, 9) - 4
-			var offset := Vector3(0, 0, lane * 1.42) if map_id == 1 else Vector3(Layout.SPAWN_LANES[lane + 4], 0, 0)
-			home.append(Arena.base_spawn(team) + offset)
+	var spawns: Array = Arena.Maps.homes[map_id][team]
+	for index in spawns.size():
+		home.append(spawns[posmod(id+index,spawns.size())])
 	if spawn_choice != Arena.SPAWN_AUTO:
 		if spawn_choice >= 0 and spawn_choice < owners.size() and owners[spawn_choice] == team:
 			var requested := best_spawn(flag_spawn_points(spawn_choice), team)
@@ -284,16 +282,7 @@ func spawn_position(id: int, team: int, spawn_choice: int = Arena.SPAWN_AUTO) ->
 	return best if best.is_finite() else home[0]
 
 func flag_spawn_points(index: int) -> Array[Vector3]:
-	if map_id == Arena.TRENCH_MAP:
-		return Arena.Trench.flag_spawns(index)
-	var result: Array[Vector3] = []
-	if map_id == 1:
-		var flag: Vector3 = Forest.FLAGS[index]
-		for offset: Vector3 in Forest.RESPAWN_OFFSETS[index]:
-			result.append(flag + offset)
-	else:
-		result.assign(Layout.FLAG_SPAWNS[index])
-	return result
+	return Arena.Maps.reinforcements[map_id][index]
 
 func best_spawn(pool: Array[Vector3], team: int, base_count: int = 0) -> Vector3:
 	var best := Vector3.INF
@@ -349,6 +338,10 @@ func enqueue(peer: int, packet: PackedByteArray) -> void:
 		var pitch := packet.decode_s16(offset + 8)
 		inbox[seq] = [keys, yaw, Equipment.decode_pitch(pitch), absi(pitch) >= Equipment.FIRE_MODE_INPUT_OFFSET]
 
+func enable_physics(parent: Node) -> void:
+	body_world = BodyWorld.new()
+	body_world.setup(parent,map_id)
+
 func advance() -> void:
 	Arena.select_map(map_id)
 	tick += 1
@@ -363,6 +356,8 @@ func advance() -> void:
 		var command := input_for(id, actor)
 		actor.repair_vehicle = 0
 		if actor.hp <= 0:
+			if body_world == null and not actor.waiting and actor.down > 0 and actor.quiet_ticks < Arena.DOWN_SETTLE_TICKS + Arena.DOWN_REST_TICKS:
+				Arena.move(actor, 0, actor.yaw)
 			if id < 0 and tick >= actor.respawn:
 				actors[id] = spawn(id, actor.team, actor)
 			continue
@@ -372,14 +367,21 @@ func advance() -> void:
 				and not bot_enemy_alive(actor, actor.throw_target, actor.throw_target_life)):
 			actor.throw_at = 0
 			event(8, id, 0, actor.p, Vector3.ZERO)
+		var impact_speed: float = actor.v
 		if command.is_empty():
 			var held: int = actor.last_keys if tick - actor.last_command_tick <= 3 else 0
-			if actor.mount == 0:
+			if actor.mount == 0 and (body_world == null or not actor.down):
 				Arena.move(actor, held & ~Arena.JUMP, actor.yaw)
 			else:
 				actor.drive_keys = held
 		else:
 			step_actor(id, actor, command)
+		if impact_speed < -Arena.FALL_KNOCK_SPEED and actor.v == 0 and not actor.down and not actor.mount and not actor.ladder:
+			var speed: Vector2 = actor.planar
+			var injury := clampi(roundi((impact_speed * impact_speed - Arena.FALL_KNOCK_SPEED * Arena.FALL_KNOCK_SPEED) * 0.39), 1, 100)
+			damage(id, id, injury, Vector3(speed.x, impact_speed, speed.y), 50)
+			actor.v = impact_speed
+			actor.drift = speed
 		if actor.throw_at > 0 and tick >= actor.throw_at:
 			actor.throw_at = 0
 			if (actor.down == 0 and actor.ladder == 0 and actor.hp > 0 and actor.mount >= 0
@@ -392,6 +394,8 @@ func advance() -> void:
 	update_packs()
 	update_zones()
 	update_burning()
+	if body_world:
+		body_world.step(actors,tick)
 
 	if Rules.uses_flags(mode) and tick % 6 == 0:
 		update_flags()
@@ -479,8 +483,8 @@ func input_for(id: int, actor: Dictionary) -> Array:
 		var detour := follow_fire_detour(actor)
 		if not detour.is_empty():
 			return detour
-		var command := bot_input(id, actor)
-		return bot_avoid_fire(actor, command)
+		var command := bot_avoid_fire(actor, bot_input(id, actor))
+		return bot_hold_stance(actor, command)
 	var inbox: Dictionary = actor.inbox
 	if inbox.is_empty():
 		return []
@@ -494,6 +498,22 @@ func input_for(id: int, actor: Dictionary) -> Array:
 	actor.ack = seq
 	var command: Array = inbox[seq]
 	inbox.erase(seq)
+	return command
+
+func bot_hold_stance(actor: Dictionary, command: Array) -> Array:
+	if command.is_empty() or actor.mount or actor.ladder or actor.down or actor.recover or command[0] & Arena.PRONE:
+		return command
+	var wants_crouch: bool = bool(command[0] & Arena.CROUCH)
+	var crouched: bool = actor.stance == 1
+	if wants_crouch != crouched:
+		var low_passage: bool = wants_crouch and tick < actor.crouch_after and (command[0] & 1) != 0 and \
+			bot_needs_crouch(actor.p, Arena.direction(command[1], 0.0), false)
+		if tick < actor.crouch_after and not low_passage:
+			command[0] = (int(command[0]) & ~Arena.CROUCH) | (Arena.CROUCH if crouched else 0)
+		else:
+			actor.crouch_after = tick + (40 if wants_crouch else 26)
+	if command[0] & Arena.CROUCH:
+		command[0] &= ~Arena.RUN
 	return command
 
 func interact(id: int, look: Vector2) -> void:
@@ -672,9 +692,12 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 		var look := Arena.clamp_gun_look(-actor.mount - 1, actor.yaw, actor.pitch)
 		actor.yaw = look.x
 		actor.pitch = look.y
+	if actor.weapon != Equipment.REVOLVER or actor.down or actor.recover or not keys & Arena.FIRE or keys & Arena.RELOAD:
+		actor.hammer = 0
 	var knocked: bool = actor.down > 0 or actor.recover > 0
 	if actor.mount == 0:
-		Arena.move(actor, keys, actor.yaw)
+		if body_world == null or not actor.down:
+			Arena.move(actor, keys, actor.yaw)
 		if actor.ladder != 0:
 			actor.burst_left = 0
 			actor.fire_held = bool(keys & Arena.FIRE)
@@ -710,6 +733,8 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 			actor.vss_auto = cmd[3]
 		elif slot == Equipment.GLOCK:
 			actor.glock_burst = cmd[3]
+		elif slot == Equipment.REVOLVER:
+			actor.fan = cmd[3]
 	var throw_pressed := bool(keys & Arena.GRENADE)
 	var throwable := slot in Equipment.THROWN
 	var buttons := keys & (Arena.FIRE | Arena.AIM)
@@ -771,8 +796,16 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 		return
 	var fire: bool = actor.burst_left > 0 or (firing and (Equipment.automatic(slot, actor.vss_auto) or not actor.fire_held))
 	actor.fire_held = bool(keys & Arena.FIRE)
+	if slot == Equipment.REVOLVER:
+		if id < 0:
+			actor.fan = true
+		if not actor.fan:
+			actor.hammer = actor.hammer+1 if firing and not actor.reload and tick>=actor.cooldown else 0
+			fire = actor.hammer >= Equipment.HAMMER_TICKS
+		if fire or actor.fan:
+			actor.hammer = 0
 	if fire and not actor.reload and tick >= actor.cooldown and actor.magazines[slot] > 0:
-		var interval := Equipment.fire_interval(slot, actor.vss_auto, actor.shots_fired)
+		var interval := Equipment.FAN_TICKS if slot == Equipment.REVOLVER and actor.fan else Equipment.fire_interval(slot, actor.vss_auto, actor.shots_fired)
 		if slot == Equipment.GLOCK and (actor.glock_burst or actor.burst_left > 0):
 			if actor.burst_left == 0:
 				actor.burst_left = mini(Equipment.GLOCK_BURST_SIZE, actor.magazines[slot])
@@ -819,7 +852,7 @@ func shoot(id: int, actor: Dictionary, aimed: bool) -> void:
 	var shells := weapon in Equipment.SHOTGUNS
 	var kick: Vector2 = actor.kick
 	var spread := Equipment.spread(weapon, aimed, actor.stance, actor.planar.length(),
-		actor.mount == 0 and not Arena.grounded_at(actor.p, actor.v), kick)
+		actor.mount == 0 and not Arena.grounded_at(actor.p, actor.v), kick,actor.pressure,actor.fan)
 	var seed_value := hash(Vector3i(id, actor.ack, actor.shots_fired))
 	var yaw: float = actor.yaw + kick.x
 	var pitch: float = actor.pitch + kick.y
@@ -864,6 +897,12 @@ func update_projectiles() -> void:
 		var target := int(contact[0])
 		var impact: Vector3 = contact[1]
 		var vehicle_id: int = vehicle[0] if target == 0 else 0
+		if projectile.weapon != Equipment.LAUNCHER:
+			var corpse := actor_hit(projectile.owner, start, impact, 0.0, true)
+			if corpse[0] != 0:
+				var direction := velocity.normalized()
+				var strength := 3.9 if projectile.weapon in Equipment.SNIPERS else (2.6 if projectile.weapon in Equipment.SHOTGUNS else 1.65)
+				push_corpse(actors[corpse[0]], direction * strength + Vector3.UP * 0.42, corpse[3], corpse[4], direction)
 		if target == 0 and vehicle_id == 0 and limit.is_equal_approx(destination):
 			projectile.p = destination
 			projectile.velocity = velocity
@@ -873,7 +912,15 @@ func update_projectiles() -> void:
 		if projectile.weapon == Equipment.LAUNCHER:
 			if vehicle_id != 0:
 				damage_vehicle(vehicles[vehicle_id], Vehicle.MAX_HEALTH, projectile.owner)
-			projectile.p = impact - velocity.normalized() * 0.11
+			# Keep the pressure origin on the incident side of the impact surface.
+			# Clamp to the tested segment if the hit is very close to the shooter or a corner.
+			var normal := Arena.surface_normal(impact, velocity)
+			var safe := impact.move_toward(start, 0.06)
+			if safe.is_equal_approx(impact):
+				safe = impact + normal * 0.03
+			var offset := safe + normal * 0.06
+			projectile.p = Arena.world_hit(safe, offset).move_toward(safe, 0.008)
+			projectile.blast_position = impact
 			explode(projectile)
 		elif vehicle_id != 0:
 			damage_vehicle(vehicles[vehicle_id], maxi(7, roundi(Equipment.DAMAGE[projectile.weapon] * 0.31)), projectile.owner)
@@ -881,68 +928,79 @@ func update_projectiles() -> void:
 			var weapon: int = projectile.weapon
 			if weapon in Equipment.SHOTGUNS:
 				var key := Vector2i(projectile.id, target)
-				var hit: Array = shell_hits.get(key, [projectile.owner, weapon, 0, false, impact, velocity])
+				var hit: Array = shell_hits.get(key, [projectile.owner, weapon, 0, false, impact, velocity, contact[3], contact[4]])
 				var falloff := Equipment.pellet_falloff(weapon, float(projectile.get("distance", 0.0)))
 				hit[2] += roundi(Equipment.DAMAGE[weapon] * falloff * (2 if contact[2] else 1))
+				if contact[2] and not hit[3]:
+					hit[4] = impact
+					hit[6] = contact[3]
+					hit[7] = contact[4]
 				hit[3] = hit[3] or contact[2]
 				shell_hits[key] = hit
 				continue
 			var scale := 1.6 if weapon in Equipment.SNIPERS else 2.0
 			var dropoff := Equipment.damage_falloff(weapon, float(projectile.get("distance", 0.0)))
 			var amount := roundi(Equipment.DAMAGE[weapon] * (scale if contact[2] else 1.0) * dropoff)
-			projectile_damage(target, projectile.owner, weapon, amount, bool(contact[2]), velocity)
+			projectile_damage(target, projectile.owner, weapon, amount, bool(contact[2]), velocity, impact, contact[3], contact[4])
 		if projectile.get("visible", true):
 			event(4, projectile.id, target, impact, velocity.normalized())
 	for key: Vector2i in shell_hits:
 		var hit: Array = shell_hits[key]
-		projectile_damage(key.y, hit[0], hit[1], hit[2], hit[3], hit[5])
+		projectile_damage(key.y, hit[0], hit[1], hit[2], hit[3], hit[5], hit[4], hit[6], hit[7])
 		event(4, key.x, key.y, hit[4], hit[5].normalized())
 
-func projectile_damage(target: int, owner: int, weapon: int, amount: int, headshot: bool, velocity: Vector3) -> void:
+func projectile_damage(target: int, owner: int, weapon: int, amount: int, headshot: bool, velocity: Vector3, impact: Vector3 = Vector3.INF, segment: int = HitRegions.NONE,
+		offset: Vector3 = Vector3.ZERO) -> void:
+	if segment == HitRegions.NONE and headshot:
+		segment = HitRegions.HEAD
 	var primary := Equipment.slot_for(weapon) == 0
 	var heading := Vector3(velocity.x, 0.0, velocity.z).normalized()
-	var push := heading * (5.0 if primary else 3.25) + Vector3.UP * (0.95 if primary else 0.65)
-	damage(target, owner, amount, push, (46 if primary else 36) if amount >= 22 else 0, weapon, headshot)
+	var strength := lerpf(0.82, 1.24, smoothstep(25.0, 76.0, amount))
+	var push := (heading * (7.5 if primary else 4.7) + Vector3.UP * (1.72 if primary else 1.15)) * strength
+	damage(target, owner, amount, push, (46 if primary else 36) if amount >= 22 else 0, weapon, headshot, impact, segment, offset, velocity.normalized())
 
-func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0) -> Array:
+func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0, corpse_only: bool = false) -> Array:
 	var distance := from.distance_to(limit)
 	var result := limit
 	var target_id := 0
-	var headshot := false
+	var region := HitRegions.NONE
+	var hit_offset := Vector3.ZERO
 	for other: int in actors:
 		var target: Dictionary = actors[other]
-		if other == owner or target.hp <= 0:
+		if other == owner or target.waiting or (target.hp <= 0) != corpse_only:
+			continue
+		if body_world and target.down and body_world.ragdolls.has(other):
+			if Geometry3D.get_closest_point_to_segment(target.p,from,result).distance_squared_to(target.p) < 6.25:
+				var touched := body_world.hit(other,from,result,padding)
+				if not touched.is_empty():
+					result = touched[1]
+					distance = from.distance_to(result)
+					target_id = other
+					region = touched[3]
+					hit_offset = touched[4]
 			continue
 		var height := Arena.actor_eye(target) + 0.12
 		var down_pose: bool = target.down > 0 or (target.recover > 0 and target.stance == 2)
-		var depth := 0.85 if target.stance == 2 else 0.31
 		var origin: Vector3 = Arena.turret_operator(target.p, target.yaw) if target.mount < 0 else target.p
 		var facing: float = target.fall_yaw if down_pose else target.yaw
 		var local_from := (from - origin).rotated(Vector3.UP, -facing)
 		var local_to := (limit - origin).rotated(Vector3.UP, -facing)
+		var broad_depth := 1.0 if down_pose or target.stance == 2 else 0.50
+		var broad := AABB(Vector3(-0.77, -0.06, -broad_depth), Vector3(1.54, height + 0.18, broad_depth * 2.0))
+		if broad.grow(padding).intersects_segment(local_from, local_to) == null:
+			continue
 		var torso_shift: float = target.lean * 0.36
-		var volumes := [
-			AABB(Vector3(-0.28, 0, -depth), Vector3(0.56, height * 0.55, depth * 2)),
-			AABB(Vector3(-0.29 + torso_shift, height * 0.51, -depth),
-				Vector3(0.58, height * (0.32 if target.stance < 2 else 0.49), depth * 2)),
-			AABB(Vector3(-0.14 + torso_shift, height * 0.82, -0.14),
-				Vector3(0.28, height * 0.18 + 0.015, 0.28)),
-		]
-		if down_pose or target.stance == 2:
-			volumes = [
-				AABB(Vector3(-0.32, -0.04, 0.19), Vector3(0.64, 0.45, 0.68)),
-				AABB(Vector3(-0.42, -0.04, -0.57), Vector3(0.84, 0.58, 0.76)),
-				AABB(Vector3(-0.16, 0.06, -0.91), Vector3(0.32, 0.31, 0.34)),
-			]
-		for index in range(volumes.size()):
-			var body: AABB = volumes[index]
+		var volumes := HitRegions.volumes(height, torso_shift, down_pose or target.stance == 2)
+		for entry: Array in volumes:
+			var body: AABB = entry[1]
 			var contact: Variant = body.grow(padding).intersects_segment(local_from, local_to)
 			if contact != null and local_from.distance_to(contact) < distance:
 				distance = local_from.distance_to(contact)
 				result = origin + Vector3(contact).rotated(Vector3.UP, facing)
 				target_id = other
-				headshot = index == 2
-	return [target_id, result, headshot]
+				region = entry[0]
+				hit_offset = Vector3(contact) - body.get_center()
+	return [target_id, result, region == HitRegions.HEAD, region, hit_offset]
 
 func event(kind: int, subject: int, detail: int, from: Vector3, value: Vector3) -> int:
 	shot_id += 1
@@ -951,8 +1009,24 @@ func event(kind: int, subject: int, detail: int, from: Vector3, value: Vector3) 
 		shots.pop_front()
 	return shot_id
 
+func push_corpse(actor: Dictionary, impulse: Vector3, segment: int, offset: Vector3, direction: Vector3) -> void:
+	if actor.waiting or tick < actor.corpse_hit_after:
+		return
+	actor.corpse_hit_after = tick + 3
+	actor.blast_tick = -1000
+	actor.erase("blast_origin")
+	actor.drift = (Vector2(actor.drift) + Vector2(impulse.x, impulse.z)).limit_length(9.0)
+	actor.v = clampf(float(actor.v) + impulse.y, -4.0, 7.0)
+	actor.quiet_ticks = 0
+	actor.body_hit = (actor.body_hit + 1) & 255
+	actor.impact_segment = segment
+	actor.impact_offset = offset
+	actor.impact_dir = direction
+	actor.fall_force = clampf(impulse.length() / 7.0, 0.20, 1.0)
+
 func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: int,
-		weapon: int = -1, headshot: bool = false) -> void:
+		weapon: int = -1, headshot: bool = false, impact: Vector3 = Vector3.INF,
+		segment: int = HitRegions.NONE, offset: Vector3 = Vector3.ZERO, direction: Vector3 = Vector3.ZERO) -> void:
 	var actor: Dictionary = actors[id]
 	var old_hp: int = actor.hp
 	if old_hp <= 0:
@@ -978,7 +1052,17 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 			dismount(id, actor, true)
 		else:
 			new_knock = false
+	if not actor.down and (killed or new_knock or actor.recover):
+		actor.fall_start = actor.p
+		actor.fall_stance = actor.stance
 	if killed or new_knock:
+		var center: Vector3 = actor.p + Vector3.UP * (0.25 if actor.down else Arena.actor_eye(actor) * 0.63)
+		var lever := (impact - center).limit_length(0.75) if impact.is_finite() else Vector3.UP * 0.28
+		actor.fall_spin = (lever.cross(impulse) * 1.34).limit_length(4.2)
+		actor.fall_force = clampf(impulse.length() / 9.0, 0.16, 1.0)
+		actor.impact_segment = segment
+		actor.impact_offset = offset
+		actor.impact_dir = direction
 		actor.ladder = 0
 		actor.throw_buttons = 0
 		actor.peek = {}
@@ -1000,20 +1084,29 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 		if killed:
 			actor.planar = Vector2.ZERO
 			if weapon == 2 or weapon == 3:
-				actor.drift = push.limit_length(5.0)
-				actor.v = minf(impulse.y, 2.4)
+				actor.drift = push.limit_length(9.0)
+				actor.v = clampf(impulse.y, -3.4, 6.8)
 			else:
 				var carry: Vector2 = actor.drift
-				actor.drift = (carry * 0.40 + push.normalized() * (1.45 if weapon == 0 else 0.95)).limit_length(2.10)
-				actor.v = minf(0.0, actor.v)
+				var hit_push := (push * 0.55).limit_length(4.0)
+				actor.drift = (carry * 0.35 + hit_push).limit_length(4.4)
+				actor.v = maxf(actor.v, clampf(impulse.y * 0.75, 0.0, 1.52))
 		else:
 			actor.drift = push
 			actor.v = maxf(0.0, impulse.y)
 	elif actor.down > 0:
 		var nudged: Vector2 = actor.drift + Vector2(impulse.x, impulse.z) * 0.27
 		actor.drift = nudged.limit_length(12.0)
-	if actor.down > 0 and weapon != Equipment.MOLOTOV:
+	if actor.recover > 0:
+		actor.recover = 0
+		actor.down = maxi(1, knock_ticks)
+		actor.stance = 2
+		actor.drift = (Vector2(actor.drift) + Vector2(impulse.x, impulse.z) * 0.25).limit_length(7.5)
+	if actor.down > 0:
+		actor.blast_tick = -1000
+		actor.erase("blast_origin")
 		actor.quiet_ticks = 0
+		actor.body_hit = (actor.body_hit + 1) & 255
 	if members.has(id):
 		var heading := atan2(impulse.x, impulse.z)
 		feedback.append([id, 10 if weapon == Equipment.MOLOTOV else 0, heading, old_hp - actor.hp])
@@ -1111,9 +1204,9 @@ func detonate(grenade: Dictionary) -> void:
 	if weapon in Equipment.PACKS:
 		place_pack(grenade, point)
 		return
-	point.y = Arena.floor_height(point, point.y + 0.045, 0.0) + 0.06
 	var smoke := weapon == Equipment.SMOKE
-	zones.append({id = grenade.id, weapon = weapon, p = point, owner = grenade.owner, team = grenade.team,
+	var points := Fields.samples(point, smoke)
+	zones.append({id = grenade.id, weapon = weapon, p = points[0], impact = point, points = points, owner = grenade.owner, team = grenade.team,
 		expires = tick + (Grenade.SMOKE_TICKS if smoke else Grenade.FIRE_TICKS)})
 	if zones.size() > Arena.MAX_ACTORS:
 		zones.pop_front()
@@ -1296,36 +1389,52 @@ func flash_visible(eye: Vector3, center: Vector3) -> bool:
 	return false
 
 func update_zones() -> void:
-	for index in range(zones.size() - 1, -1, -1):
+	for index in range(zones.size()-1,-1,-1):
 		var zone: Dictionary = zones[index]
-		if tick >= zone.expires:
+		if tick>=zone.expires:
 			zones.remove_at(index)
 			continue
-		if zone.weapon != Equipment.MOLOTOV or tick % 6 != 0:
+		if zone.weapon != Equipment.MOLOTOV or tick%3:
 			continue
 		for actor: Dictionary in actors.values():
-			var feet: Vector3 = actor.p + Vector3.UP * 0.17
-			if actor.hp > 0 and actor.burn_left == 0 and fire_contains(zone.p, feet):
-				ignite(actor, zone.owner)
+			if actor.hp<=0 or (Vector3(actor.p)-Vector3(zone.p)).slide(Vector3.UP).length_squared()>20:
+				continue
+			if zone_touches(zone,actor):
+				ignite(actor,zone.owner)
+				actor.in_fire_until = tick+3
+
+func zone_touches(zone: Dictionary, actor: Dictionary) -> bool:
+	if not zone.has("points"):
+		zone.points = Fields.samples(zone.p,false)
+	return Fields.touches(zone.points,actor.p,Arena.actor_eye(actor))
 
 func ignite(actor: Dictionary, source: int) -> void:
-	if actor.burn_left > 0:
-		return
-	actor.burn_left = BURN_HITS
-	actor.burn_at = tick + BURN_INTERVAL
+	if not actor.burn_left:
+		actor.burn_at = tick+BURN_INTERVAL
 	actor.burn_source = source
+	actor.burn_left = 12.0
+	actor.burn_speed = 0.0
 
 func update_burning() -> void:
 	for id: int in actors:
 		var actor: Dictionary = actors[id]
-		if actor.hp <= 0 or actor.burn_left == 0 or tick < actor.burn_at:
+		if actor.hp<=0 or actor.burn_left<=0:
 			continue
-		actor.burn_left -= 1
-		actor.burn_at += BURN_INTERVAL
-		damage(id, actor.burn_source, BURN_DAMAGE, Vector3.ZERO, 0, Equipment.MOLOTOV)
+		var inside: bool = tick < actor.in_fire_until
+		if actor.in_fire_until == tick:
+			actor.burn_at = tick + BURN_INTERVAL
+		if not inside:
+			actor.burn_speed += clampf(actor.planar.length()/Arena.SPRINT_SPEED,0.0,1.0)/BURN_INTERVAL
+		if tick<actor.burn_at:
+			continue
+		actor.burn_at = tick+BURN_INTERVAL
+		if not inside:
+			actor.burn_left = maxf(0.0, actor.burn_left-1.0-0.505*minf(1,actor.burn_speed))
+			actor.burn_speed = 0.0
+		damage(id,actor.burn_source,7 if inside else 5,Vector3.ZERO,0,Equipment.MOLOTOV)
 
 func fire_contains(center: Vector3, feet: Vector3) -> bool:
-	return absf(feet.y - center.y) < 0.85 and feet.distance_squared_to(center) < 7.3 \
+	return absf(feet.y - center.y) < 0.85 and feet.distance_squared_to(center) < Fields.FIRE_RADIUS*Fields.FIRE_RADIUS \
 		and Arena.world_hit(center, feet).is_equal_approx(feet)
 
 func bot_escape_fire(id: int, actor: Dictionary) -> Array:
@@ -1334,7 +1443,7 @@ func bot_escape_fire(id: int, actor: Dictionary) -> Array:
 	var position: Vector3 = actor.p
 	var danger: Variant = null
 	for zone: Dictionary in zones:
-		if zone.weapon == Equipment.MOLOTOV and fire_contains(zone.p, position + Vector3.UP * 0.17):
+		if zone.weapon == Equipment.MOLOTOV and zone_touches(zone,actor):
 			danger = zone.p
 			break
 	if danger != null and actor.mount != 0:
@@ -1481,7 +1590,7 @@ func can_jump_fire(actor: Dictionary, yaw: float, flames: Array[Vector3]) -> boo
 			var feet: Vector3 = trial.p + Vector3.UP * 0.17
 			if fire_contains(fire, feet):
 				return false
-			crossed = crossed or (feet - fire).slide(Vector3.UP).length_squared() < 7.3
+			crossed = crossed or (feet - fire).slide(Vector3.UP).length_squared() < Fields.FIRE_RADIUS*Fields.FIRE_RADIUS
 		if step > 5 and Arena.grounded_at(trial.p, trial.v):
 			return crossed and origin.distance_squared_to(trial.p) > 7.0
 	return false
@@ -1491,9 +1600,18 @@ func smoke_blocks(from: Vector3, to: Vector3) -> bool:
 		if zone.weapon == Equipment.SMOKE:
 			var center: Vector3 = zone.p + Vector3.UP * 0.9
 			var age: int = Grenade.SMOKE_TICKS - (zone.expires - tick)
-			var radius := 3.0 * smoothstep(0.0, 27.0, age) * smoothstep(0.0, 30.0, zone.expires - tick)
-			if Geometry3D.get_closest_point_to_segment(center, from, to).distance_squared_to(center) < radius * radius:
-				return true
+			var density := smoothstep(0.0,27.0,age)*smoothstep(0.0,30.0,zone.expires-tick)
+			var closest := Geometry3D.get_closest_point_to_segment(center,from,to)
+			if closest.distance_squared_to(center)>42.25 or density<=0.0:
+				continue
+			if not zone.has("points"):
+				zone.points = Fields.samples(zone.p,true)
+			# Check the actual terrain-following plumes, including those on stairs.
+			for point: Vector3 in zone.points:
+				var cloud := point+Vector3.UP*1.1
+				var sample := Geometry3D.get_closest_point_to_segment(cloud,from,to)
+				if sample.distance_squared_to(cloud)<1.9*density*density and Arena.world_hit(cloud,sample).is_equal_approx(sample):
+					return true
 	return false
 
 func foliage_blocks(from: Vector3, to: Vector3) -> bool:
@@ -1533,10 +1651,14 @@ func record_bot_sound(bot: Dictionary, ear: Vector3, at: Vector3, radius: float,
 		return
 	var uncertainty := lerpf(0.10, 0.40, distance / radius) + (0.14 if muffled else 0.0)
 	var direction := offset.slide(Vector3.UP).normalized().rotated(Vector3.UP, randf_range(-uncertainty, uncertainty))
+	var pursuing: bool = tick < bot.heard_commit_until and tick < bot.heard_until
 	bot.heard_heading = atan2(-direction.x, -direction.z)
-	var search := Vector3(bot.p) + direction * clampf(distance * randf_range(0.35, 0.65), 2.4, 12.0)
+	var search := Vector3(bot.p) + direction * clampf(distance * randf_range(0.78, 1.04), 1.5, 16.0)
 	search.y = Arena.floor_height(search, bot.p.y + Arena.STEP_HEIGHT + Arena.FLOOR_EPSILON)
-	bot.heard_location = search
+	if not pursuing:
+		bot.heard_location = search
+		bot.heard_commit_until = tick + (82 if footsteps else 100)
+		bot.heard_travel_after = tick + (12 if distance < 8.0 else 21)
 	var startled: bool = distance < 8.0 and randf() < 0.28 + bot.reflex * 0.55
 	bot.turn_rate = randf_range(0.145, 0.215) if startled else 0.062 + bot.reflex * 0.05
 	bot.heard_after = tick + randi_range(5, 11) + roundi((1.0 - bot.reflex) * 7.0)
@@ -1547,23 +1669,61 @@ func bot_target_point(opponent: Dictionary) -> Vector3:
 	return Vector3(opponent.p) + Vector3.UP * Arena.actor_eye(opponent) * 0.72
 
 func bot_visible_sample(actor: Dictionary, from: Vector3, opponent: Dictionary, tracking: bool) -> Vector3:
-	var torso := bot_target_point(opponent)
+	var height := Arena.actor_eye(opponent)
+	var base: Vector3 = opponent.p
+	var eye := Arena.sight_position(opponent, opponent.yaw)
+	var right := Vector3.RIGHT.rotated(Vector3.UP, opponent.yaw)
+	var forward := Arena.direction(opponent.yaw, 0.0)
+	var shifted := base + right * float(opponent.lean) * 0.36
+	var torso := shifted + Vector3.UP * height * 0.72
+	# Reject candidates outside peripheral vision before the additional obstruction rays.
+	var offset := torso - from
+	var distance := offset.length()
+	if distance > 2.8 and Arena.direction(actor.yaw, actor.pitch).dot(offset / distance) < (0.32 if tracking else lerpf(-0.15, 0.54, smoothstep(2.0, 10.0, distance))) - 0.13:
+		return Vector3.INF
 	if bot_sees_target(actor, from, torso, tracking):
 		return torso
-	# A helmet above a parapet can be visible even when the torso is covered.
-	if from.distance_squared_to(torso) < (1296.0 if tracking else 576.0):
-		var head := Vector3(opponent.p) + Vector3.UP * Arena.actor_eye(opponent)
-		if bot_sees_target(actor, from, head, tracking):
-			return head
+	if bot_sees_target(actor, from, eye, tracking):
+		return eye
+	# Small silhouettes are harder to distinguish at long range.
+	if distance > (36.0 if tracking else 26.0):
+		return Vector3.INF
+	var shoulder := shifted + Vector3.UP * height * 0.76
+	var legs := base + Vector3.UP * height * 0.28
+	var leading := 1.0 if opponent.lean >= 0.0 else -1.0
+	# Alternate the detailed probes at range to bound visibility work in crowded matches.
+	var near := distance < 9.0
+	var phase := posmod(floori(tick / 6.0) + int(actor.number), 3)
+	if near or phase == 0:
+		for sample: Vector3 in [shoulder + right * 0.28 * leading, shoulder - right * 0.28 * leading]:
+			if bot_sees_target(actor, from, sample, tracking):
+				return sample
+	if near or phase == 1:
+		for sample: Vector3 in [legs + right * 0.19, legs - right * 0.19]:
+			if bot_sees_target(actor, from, sample, tracking):
+				return sample
+	if (near or phase == 2) and opponent.mount == 0 and not opponent.down and not opponent.recover and not opponent.ladder:
+		var hand := shoulder + right * 0.15
+		var carried := Arena.direction(opponent.yaw, clampf(float(opponent.pitch) * 0.68, -0.92, 0.78))
+		var tip := hand + carried * (0.36 + absf(Equipment.tip(opponent.weapon).z) * 0.68)
+		if Arena.world_hit(hand, tip).is_equal_approx(tip) and bot_sees_target(actor, from, tip, tracking):
+			return tip
+	if opponent.stance == 2:
+		var foot := legs - forward * 0.65
+		if bot_sees_target(actor, from, foot, tracking):
+			return foot
 	return Vector3.INF
 
 func refresh_bot_target(id: int, actor: Dictionary, from: Vector3, sniper: bool) -> Dictionary:
 	var scan := tick % 6 == posmod(id, 6)
 	var sight_range := (79.0 if sniper else 56.0) if map_id != 0 else (43.0 if sniper else 31.0)
 	var enemy: Dictionary = actors.get(actor.target, {})
+	var checked := 0
 	if not enemy.is_empty() and bot_enemy_alive(actor, actor.target, actor.bot_seen_life):
 		if from.distance_to(bot_target_point(enemy)) <= sight_range + 8.0:
 			var point := bot_visible_sample(actor, from, enemy, true)
+			if not point.is_finite():
+				checked = actor.target
 			if point.is_finite() and not (scan and enemy.down > 0):
 				remember_bot_target(actor, enemy, point, scan)
 				return enemy
@@ -1576,7 +1736,7 @@ func refresh_bot_target(id: int, actor: Dictionary, from: Vector3, sniper: bool)
 	var seen_distance := INF
 	for other: int in actors:
 		var opponent: Dictionary = actors[other]
-		if other == id or (mode != Rules.DEATHMATCH and opponent.team == actor.team) or opponent.hp <= 0:
+		if other == id or other == checked or (mode != Rules.DEATHMATCH and opponent.team == actor.team) or opponent.hp <= 0:
 			continue
 		var point := bot_target_point(opponent)
 		var distance := from.distance_to(point)
@@ -1595,7 +1755,8 @@ func refresh_bot_target(id: int, actor: Dictionary, from: Vector3, sniper: bool)
 			seen_point = sample
 			seen_distance = distance
 	if candidate == 0:
-		actor.notice_id = 0
+		if tick - actor.notice_sample > 18:
+			actor.notice_id = 0
 		listen_for_steps(id, actor, from)
 		return {}
 	enemy = actors[candidate]
@@ -1606,7 +1767,7 @@ func refresh_bot_target(id: int, actor: Dictionary, from: Vector3, sniper: bool)
 		return enemy
 	if enemy.sprint and seen_distance >= 3.2:
 		required -= 4
-	if actor.notice_id != candidate or actor.notice_life != enemy.life or tick - actor.notice_sample > 6:
+	if actor.notice_id != candidate or actor.notice_life != enemy.life or tick - actor.notice_sample > 18:
 		actor.notice_id = candidate
 		actor.notice_life = enemy.life
 		actor.notice_since = tick
@@ -1670,32 +1831,56 @@ func blast_exposure(center: Vector3, actor: Dictionary) -> float:
 	return fraction
 
 func explode(grenade: Dictionary) -> void:
-	var center: Vector3 = grenade.p + Vector3.UP * 0.1
+	var center: Vector3 = grenade.p
+	var rocket: bool = grenade.get("weapon",3)==Equipment.LAUNCHER
+	var radius := Fields.RPG_RADIUS if rocket else Fields.FRAG_RADIUS
+	if not grenade.has("blast_position"):
+		# A grenade can rest against a low ceiling. Never lift its origin through it.
+		center = Arena.world_hit(center, center + Vector3.UP * 0.10).move_toward(center, 0.008)
 	for quad: Dictionary in vehicles.values():
 		var at: Vector3 = quad.p
-		var power := 1.0 - at.distance_to(center) / 5.8
+		var power := 1.0 - at.distance_to(center) / radius
 		if power > 0.0 and Arena.world_hit(center, at).is_equal_approx(at):
 			damage_vehicle(quad, roundi(174.0 * power), grenade.owner)
 	for id: int in actors:
 		var actor: Dictionary = actors[id]
-		if actor.hp <= 0:
+		if actor.waiting:
 			continue
 		var torso: Vector3 = actor.p + Vector3.UP * Arena.actor_eye(actor) * 0.65
 		var away := torso - center
-		var power := 1.0 - away.length() / 6.0
+		var power := 1.0 - away.length() / radius
 		if power <= 0.0:
 			continue
 		var exposure := blast_exposure(center, actor)
-		var amount := roundi(125 * power * exposure)
+		var amount := roundi(((164.0 if rocket else 133.0)*power + 36.0*(1.0-smoothstep(0.5,1.8,away.length()))) * exposure)
 		power *= sqrt(exposure)
 		if amount <= 0:
 			continue
 		var toppled := power >= 0.20
-		var direction := Vector3(away.x, 0, away.z).normalized()
-		var impulse := direction * (power * 8.3) + Vector3.UP * (power * 3.4)
+		var lateral := away.slide(Vector3.UP)
+		var side := Arena.direction(actor.yaw + float(posmod(id * 19, 7) - 3) * 0.9, 0.0)
+		var direction := (lateral + side * maxf(0.0, 0.45 - lateral.length())).normalized()
+		var below := smoothstep(0.05, 0.85, away.normalized().y)
+		var lift := lerpf(clampf(away.normalized().y * 5.0 + 1.1, -3.4, 3.4), 11.6, below)
+		var impulse := (direction * lerpf(13.4, 7.0, below) + Vector3.UP * lift) * power
+		var loaded_side := lateral.normalized() if lateral.length_squared() > 0.06 else side
+		var pressure_point := torso - loaded_side * 0.30 - Vector3.UP * (0.53 * below)
 		var down_ticks := roundi(44.0 + power * 40.0) if toppled else 0
-		damage(id, grenade.owner, amount, impulse, down_ticks, int(grenade.get("weapon", 3)))
-	event(3, grenade.owner, 0, center, Vector3.ZERO)
+		var previous_hit: int = actor.body_hit
+		var feet: Vector3 = actor.p
+		var before: Vector2 = actor.planar + actor.drift
+		var motion := Vector3(before.x, actor.v, before.y)
+		if actor.hp <= 0:
+			push_corpse(actor, impulse, HitRegions.NONE, Vector3.ZERO, impulse.normalized())
+		else:
+			damage(id, grenade.owner, amount, impulse, down_ticks, int(grenade.get("weapon", 3)), false, pressure_point)
+		if actor.body_hit != previous_hit:
+			actor.blast_tick = tick
+			actor.blast_origin = center
+			actor.blast_feet = feet
+			actor.blast_motion = motion
+			actor.blast_power = power
+	event(3, grenade.owner, int(grenade.get("weapon",3)), center, (center-Vector3(grenade.get("blast_position",center))).normalized())
 
 func update_flags() -> void:
 	var locations := Arena.flags()
@@ -1739,6 +1924,12 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 	var focused: bool = actor.bot_seen_id != 0 and tick < actor.focus_until
 	if not focused and enemy.is_empty() and actor.mount == 0 and tick >= actor.smoke_move_after and tick < actor.smoke_move_until:
 		return bot_walk(actor, actor.smoke_goal, 25, true)
+	if not enemy.is_empty() and actor.mount == 0:
+		var elevation: Vector3 = actor.bot_aim_point - from
+		if high_angle_engagement(elevation) or (tick < actor.high_angle_until and absf(elevation.y) > 1.8):
+			actor.high_angle_until = tick + 20 if high_angle_engagement(elevation) else actor.high_angle_until
+			actor.peek = {}
+			return bot_shoot(id, actor, elevation)
 	var station := bot_emplacement(id, actor, enemy, from)
 	if not station.is_empty():
 		return station
@@ -1782,12 +1973,12 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 	if actor.mount <= 0 and tick >= actor.impact_after and tick < actor.impact_until:
 		if absf(angle_difference(yaw, actor.impact_heading)) > 0.24:
 			return [Arena.CROUCH, rotate_toward(yaw, actor.impact_heading, 0.066 + actor.reflex * 0.083), move_toward(pitch, 0.0, 0.06)]
-	if actor.mount <= 0 and (not focused or tick - actor.bot_seen_tick > 115 and position.distance_squared_to(actor.heard_location) < 25.0) and tick >= actor.heard_after and tick < actor.heard_until:
+	if actor.mount <= 0 and not focused and tick >= actor.heard_after and tick < actor.heard_until:
 		var heading := rotate_toward(yaw, actor.heard_heading, actor.turn_rate)
-		if actor.mount < 0 or tick < actor.heard_after + 24 or absf(angle_difference(heading, actor.heard_heading)) > 0.45:
+		var distance := position.distance_squared_to(actor.heard_location)
+		if actor.mount < 0 or tick < actor.heard_travel_after or distance <= 1.8:
 			return [Arena.CROUCH, heading, move_toward(pitch, 0.0, 0.045)]
-		if position.distance_squared_to(actor.heard_location) > 4.0:
-			return bot_walk(actor, actor.heard_location, 29, not sniper and position.distance_squared_to(actor.heard_location) > 49.0 and posmod(id, 3) != 0)
+		return bot_walk(actor, actor.heard_location, BOT_HEARD_GOAL, not sniper and distance > 7.0 and actor.aggression > 0.25)
 
 	if actor.mount > 0:
 		if actor.seat == 0:
@@ -1970,8 +2161,8 @@ func forest_flank(id: int, actor: Dictionary, goal: Vector3) -> Vector3:
 	var side := direct.normalized().cross(Vector3.UP)
 	var bias := -1.0 if posmod(id + actor.life, 2) == 0 else 1.0
 	var candidates: Array = []
-	for key in range(Forest.FLANK_WAYPOINTS.size()):
-		var at: Vector2 = Forest.FLANK_WAYPOINTS[key]
+	for key in range(Forest.flank_waypoints.size()):
+		var at: Vector2 = Forest.flank_waypoints[key]
 		var point := Vector3(at.x, Arena.ground(at.x, at.y), at.y)
 		var first := (point - position).slide(Vector3.UP)
 		var remaining := (goal - point).slide(Vector3.UP).length()
@@ -2051,7 +2242,8 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 	var direct_range := 49.0 if goal_index == BOT_COVER_GOAL else 8.0
 	var close := delta.length_squared() <= direct_range and absf(delta.y) <= 0.30
 	if close:
-		close = Navigation.short_walk(position, point) if delta.length_squared() <= 12.25 else Navigation.clear_walk(position, point)
+		close = Navigation.short_walk(position, point, Arena.CROUCH_HEIGHT) if delta.length_squared() <= 12.25 \
+			else Navigation.clear_walk(position, point, Arena.CROUCH_HEIGHT)
 	var moved_goal: bool = Vector3(actor.nav_point).distance_squared_to(point) > (0.50 if goal_index < 10 else 7.0)
 	var new_path := false
 	var stalled := false
@@ -2074,7 +2266,7 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 		new_path = true
 	if new_path:
 		for index in range(mini(4, path.size() - 1), 0, -1):
-			if Navigation.short_walk(position, path[index]):
+			if Navigation.short_walk(position, path[index], Arena.CROUCH_HEIGHT):
 				path = path.slice(index)
 				break
 	actor.path = path
@@ -2087,13 +2279,23 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 	yaw = rotate_toward(yaw, heading, 0.09)
 	var keys := 0
 	if absf(angle_difference(yaw, heading)) < (0.24 if delta.length_squared() < 4.0 else 0.49):
-		keys = 1 | (Arena.RUN if sprint else 0)
-		if absf(delta.y) < 0.23 and absf(float(actor.v)) < 0.12 and (map_id != 0 or position.y < 0.3 or path.is_empty()):
+		var crouch := bot_needs_crouch(position, Arena.direction(yaw, 0.0), actor.stance == 1)
+		keys = 1 | (Arena.CROUCH if crouch else (Arena.RUN if sprint else 0))
+		if not crouch and absf(delta.y) < 0.23 and absf(float(actor.v)) < 0.12 and (map_id != 0 or position.y < 0.3 or path.is_empty()):
 			var front := position + Arena.direction(yaw, 0.0) * 0.55
 			if (Arena.horizontal_step(position, front, true, Arena.body_height(0)).is_equal_approx(position)
 					and not Arena.body_blocked(front + Vector3.UP * 0.58, Arena.body_height(0))):
 				keys |= Arena.JUMP
 	return [keys, yaw, move_toward(float(actor.pitch), 0.0, 0.05)]
+
+func bot_needs_crouch(position: Vector3, direction: Vector3, crouched: bool) -> bool:
+	var probe := position + direction * 0.25
+	if Arena.obstacles(position, probe).is_empty():
+		return false
+	if crouched and Arena.body_blocked(position, Arena.STANDING_HEIGHT):
+		return true
+	return Arena.horizontal_step(position, probe, true, Arena.STANDING_HEIGHT).is_equal_approx(position) and \
+		not Arena.horizontal_step(position, probe, true, Arena.CROUCH_HEIGHT).is_equal_approx(position)
 
 func tactical_point(position: Vector3, goal: Vector3, id: int, epoch: int, sniper: bool) -> Vector3:
 	var direction := (goal - position).slide(Vector3.UP)
@@ -2347,7 +2549,7 @@ func bot_search(id: int, actor: Dictionary, primary: int, lost_since: int) -> Ar
 					break
 		var goal: Vector3 = actor.search_goal
 		if position.distance_squared_to(goal) > 1.8:
-			return bot_walk(actor, goal, BOT_SEARCH_GOAL, position.distance_squared_to(goal) > (18.0 if closing else 80.0))
+			return bot_walk(actor, goal, BOT_SEARCH_GOAL, position.distance_squared_to(goal) > (5.0 if closing else 55.0))
 		if actor.search_stage == 0:
 			actor.search_stage = 1
 			var side := Arena.direction(actor.yaw, 0.0).cross(Vector3.UP)
@@ -2385,6 +2587,9 @@ func bot_fight(id: int, actor: Dictionary, enemy: Dictionary, aim: Vector3) -> A
 			direct = flank
 		return bot_walk(actor, direct, 23, range_to_enemy > engage + 1.0)
 	return bot_shoot(id, actor, aim)
+
+func high_angle_engagement(aim: Vector3) -> bool:
+	return absf(aim.y) > 2.4 and absf(aim.y) > aim.slide(Vector3.UP).length() * 0.59 and aim.length() < 33.0
 
 func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
 	var style := posmod(id, 4)
@@ -2469,6 +2674,8 @@ func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
 			keys |= 1
 	if weapon == Equipment.MG3 and range_to_enemy > 14.0:
 		keys = (keys & ~15) | Arena.CROUCH
+	if actor.mount == 0 and (high_angle_engagement(aim) or tick < actor.high_angle_until):
+		return [keys & ~31, yaw, pitch]
 	if actor.mount == 0 and range_to_enemy > firing_range:
 		return bot_walk(actor, actor.bot_seen, 24, true)
 	if actor.mount == 0 and range_to_enemy < 12.0 and style % 2 == 0 and window < 10 + posmod(id, 11):
@@ -2929,7 +3136,8 @@ func snapshot() -> PackedByteArray:
 		out.put_u16(zone.id & 65535)
 		out.put_u8(zone.weapon)
 		out.put_u16(zone.expires - tick)
-		for value: float in [zone.p.x, zone.p.y, zone.p.z]:
+		var origin: Vector3 = zone.get("impact",zone.p)
+		for value: float in [origin.x,origin.y,origin.z]:
 			out.put_16(roundi(value * 100))
 	var relevant := shots.slice(maxi(0, shots.size() - 14))
 	out.put_u8(relevant.size())
@@ -2974,4 +3182,30 @@ func snapshot() -> PackedByteArray:
 	if mode == Rules.DEATHMATCH:
 		for pack: Dictionary in packs:
 			out.put_32(pack.owner)
+	for actor: Dictionary in actors.values():
+		for component: float in [actor.fall_spin.x, actor.fall_spin.y, actor.fall_spin.z]:
+			out.put_8(roundi(component * 27.0))
+		out.put_u8(roundi(actor.fall_force * 255.0))
+	# Keep the original fall data intact so older clients can ignore this extension.
+	for actor: Dictionary in actors.values():
+		out.put_u8(actor.impact_segment)
+		for value: Vector3 in [actor.impact_offset, actor.impact_dir]:
+			for component: float in [value.x, value.y, value.z]:
+				out.put_8(roundi(clampf(component, -1.0, 1.0) * 120.0))
+	for actor: Dictionary in actors.values():
+		out.put_u8(actor.body_hit)
+	var wave_ids := PackedInt32Array()
+	for id: int in actors:
+		if tick - int(actors[id].blast_tick) <= 16:
+			wave_ids.append(id)
+	out.put_u8(wave_ids.size())
+	for id: int in wave_ids:
+		var actor: Dictionary = actors[id]
+		out.put_32(id)
+		for point: Vector3 in [actor.blast_origin, actor.blast_feet, actor.blast_motion]:
+			for component: float in [point.x, point.y, point.z]:
+				out.put_16(roundi(component * 100.0))
+		out.put_u8(roundi(clampf(actor.blast_power, 0.0, 1.0) * 255.0))
+	if body_world:
+		body_world.write_poses(out,actors)
 	return out.data_array

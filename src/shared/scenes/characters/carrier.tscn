@@ -1,0 +1,187 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="web"]
+albedo_color = Color(0.18, 0.22, 0.21, 1)
+roughness = 0.85
+
+[sub_resource type="StandardMaterial3D" id="cloth"]
+albedo_color = Color(0.25, 0.29, 0.26, 1)
+roughness = 0.85
+
+[sub_resource type="StandardMaterial3D" id="trim"]
+albedo_color = Color(0.095, 0.12, 0.13, 1)
+roughness = 0.85
+
+[sub_resource type="StandardMaterial3D" id="brass"]
+albedo_color = Color(0.68, 0.61, 0.36, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="box_Plate"]
+size = Vector3(0.29, 0.226, 0.06)
+material = SubResource("web")
+
+[sub_resource type="BoxMesh" id="box_Pack"]
+size = Vector3(0.245, 0.254, 0.123)
+material = SubResource("web")
+
+[sub_resource type="BoxMesh" id="box_PackFlap"]
+size = Vector3(0.253, 0.085, 0.136)
+material = SubResource("cloth")
+
+[sub_resource type="BoxMesh" id="box_Belt"]
+size = Vector3(0.334, 0.071, 0.244)
+material = SubResource("trim")
+
+[sub_resource type="BoxMesh" id="box_LeftBuckle"]
+size = Vector3(0.054, 0.045, 0.02)
+material = SubResource("trim")
+
+[sub_resource type="BoxMesh" id="box_LeftStrap"]
+size = Vector3(0.042, 0.105, 0.04)
+material = SubResource("cloth")
+
+[sub_resource type="BoxMesh" id="box_LeftPackStrap"]
+size = Vector3(0.033, 0.257, 0.01)
+material = SubResource("trim")
+
+[sub_resource type="BoxMesh" id="box_LeftKit"]
+size = Vector3(0.069, 0.085, 0.1)
+material = SubResource("cloth")
+
+[sub_resource type="BoxMesh" id="box_RightBuckle"]
+size = Vector3(0.054, 0.045, 0.02)
+material = SubResource("trim")
+
+[sub_resource type="BoxMesh" id="box_RightStrap"]
+size = Vector3(0.042, 0.105, 0.04)
+material = SubResource("cloth")
+
+[sub_resource type="BoxMesh" id="box_RightPackStrap"]
+size = Vector3(0.033, 0.257, 0.01)
+material = SubResource("trim")
+
+[sub_resource type="BoxMesh" id="box_RightKit"]
+size = Vector3(0.069, 0.085, 0.1)
+material = SubResource("cloth")
+
+[sub_resource type="BoxMesh" id="box_Pouch0"]
+size = Vector3(0.079, 0.127, 0.063)
+material = SubResource("cloth")
+
+[sub_resource type="BoxMesh" id="box_Flap0"]
+size = Vector3(0.079, 0.047, 0.07)
+material = SubResource("web")
+
+[sub_resource type="BoxMesh" id="box_Snap0"]
+size = Vector3(0.012, 0.012, 0.007)
+material = SubResource("brass")
+
+[sub_resource type="BoxMesh" id="box_Pouch1"]
+size = Vector3(0.079, 0.127, 0.063)
+material = SubResource("cloth")
+
+[sub_resource type="BoxMesh" id="box_Flap1"]
+size = Vector3(0.079, 0.047, 0.07)
+material = SubResource("web")
+
+[sub_resource type="BoxMesh" id="box_Snap1"]
+size = Vector3(0.012, 0.012, 0.007)
+material = SubResource("brass")
+
+[sub_resource type="BoxMesh" id="box_Pouch2"]
+size = Vector3(0.079, 0.127, 0.063)
+material = SubResource("cloth")
+
+[sub_resource type="BoxMesh" id="box_Flap2"]
+size = Vector3(0.079, 0.047, 0.07)
+material = SubResource("web")
+
+[sub_resource type="BoxMesh" id="box_Snap2"]
+size = Vector3(0.012, 0.012, 0.007)
+material = SubResource("brass")
+
+[node name="Carrier" type="Node3D"]
+
+[node name="Plate" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.252, -0.133)
+mesh = SubResource("box_Plate")
+
+[node name="Pack" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.232, 0.149)
+mesh = SubResource("box_Pack")
+
+[node name="PackFlap" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.335, 0.149)
+mesh = SubResource("box_PackFlap")
+
+[node name="Belt" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.048, 0)
+mesh = SubResource("box_Belt")
+
+[node name="LeftBuckle" type="MeshInstance3D" parent="."]
+position = Vector3(-0.12, 0.34, -0.16)
+mesh = SubResource("box_LeftBuckle")
+
+[node name="LeftStrap" type="MeshInstance3D" parent="."]
+position = Vector3(-0.12, 0.385, -0.107)
+mesh = SubResource("box_LeftStrap")
+
+[node name="LeftPackStrap" type="MeshInstance3D" parent="."]
+position = Vector3(-0.073, 0.24, 0.216)
+mesh = SubResource("box_LeftPackStrap")
+
+[node name="LeftKit" type="MeshInstance3D" parent="."]
+position = Vector3(-0.171, 0.058, 0)
+mesh = SubResource("box_LeftKit")
+
+[node name="RightBuckle" type="MeshInstance3D" parent="."]
+position = Vector3(0.12, 0.34, -0.16)
+mesh = SubResource("box_RightBuckle")
+
+[node name="RightStrap" type="MeshInstance3D" parent="."]
+position = Vector3(0.12, 0.385, -0.107)
+mesh = SubResource("box_RightStrap")
+
+[node name="RightPackStrap" type="MeshInstance3D" parent="."]
+position = Vector3(0.073, 0.24, 0.216)
+mesh = SubResource("box_RightPackStrap")
+
+[node name="RightKit" type="MeshInstance3D" parent="."]
+position = Vector3(0.171, 0.058, 0)
+mesh = SubResource("box_RightKit")
+
+[node name="Pouch0" type="MeshInstance3D" parent="."]
+position = Vector3(-0.088, 0.165, -0.175)
+mesh = SubResource("box_Pouch0")
+
+[node name="Flap0" type="MeshInstance3D" parent="."]
+position = Vector3(-0.088, 0.212, -0.178)
+mesh = SubResource("box_Flap0")
+
+[node name="Snap0" type="MeshInstance3D" parent="."]
+position = Vector3(-0.088, 0.202, -0.216)
+mesh = SubResource("box_Snap0")
+
+[node name="Pouch1" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.165, -0.175)
+mesh = SubResource("box_Pouch1")
+
+[node name="Flap1" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.212, -0.178)
+mesh = SubResource("box_Flap1")
+
+[node name="Snap1" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.202, -0.216)
+mesh = SubResource("box_Snap1")
+
+[node name="Pouch2" type="MeshInstance3D" parent="."]
+position = Vector3(0.088, 0.165, -0.175)
+mesh = SubResource("box_Pouch2")
+
+[node name="Flap2" type="MeshInstance3D" parent="."]
+position = Vector3(0.088, 0.212, -0.178)
+mesh = SubResource("box_Flap2")
+
+[node name="Snap2" type="MeshInstance3D" parent="."]
+position = Vector3(0.088, 0.202, -0.216)
+mesh = SubResource("box_Snap2")

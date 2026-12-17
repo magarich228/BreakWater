@@ -7,7 +7,7 @@ const Equipment = preload("res://src/shared/equipment.gd")
 const Hull = preload("res://src/shared/maps/map_hull.gd")
 const TRENCH_MAP := 2
 const MAP_NAMES := ["Недострой", "Сосновый рубеж", "Серая линия"]
-const LOBBY_PROTOCOL := 830
+const LOBBY_PROTOCOL := 833
 const MAX_ACTORS := 32
 const MAX_BOTS := MAX_ACTORS - 1
 const SPAWN_AUTO := -2
@@ -15,9 +15,15 @@ const SPAWN_BASE := -1
 const TICK := 1.0 / 60.0
 const ACTOR_RADIUS := 0.28
 const STEP_HEIGHT := 0.25
+const MAX_SLOPE_DEGREES := 45.0
+const FALL_KNOCK_SPEED := 13.8
+const STANDING_HEIGHT := 1.76
+const CROUCH_HEIGHT := 1.17
 const FLOOR_EPSILON := 0.027
-const GET_UP_TICKS := 72
+const GET_UP_TICKS := 96
 const DOWN_REST_TICKS := 60
+const DOWN_SETTLE_TICKS := 14
+const DOWN_SUPPORT_RADIUS := 0.045
 const DOWN_TORSO_HEIGHT := 0.35
 const DOWN_COLLISION_HEIGHT := DOWN_TORSO_HEIGHT * 2.0
 const SETTLE_START := 12
@@ -42,24 +48,16 @@ const LEAN_LEFT := 8192
 const LEAN_RIGHT := 16384
 const LAUNCHER := 32768
 const LIMIT := Layout.LIMIT
-const FLAGS := Layout.FLAGS
+const Maps = preload("res://src/shared/maps/map_index.gd")
 const TUCK_LIFT := 0.41
 const TURRET_PIVOT := 1.23
 const LADDER_HANG := 0.44
 const LADDER_LANDING := 0.69
 const LADDER_SPEED := 1.9
 static var map_id := 0
-static var construction_cells: Dictionary = {}
-
 static func select_map(id: int) -> void:
+	Maps.ensure(id)
 	map_id = id
-	if id == 1:
-		Forest.build()
-	elif id == TRENCH_MAP:
-		Trench.build()
-	elif construction_cells.is_empty():
-		for box: AABB in Layout.solids:
-			Forest.index_box(construction_cells, box)
 
 static func bounds() -> float:
 	if map_id == TRENCH_MAP:
@@ -72,20 +70,14 @@ static func flags() -> Array:
 	return Forest.FLAGS if map_id == 1 else Layout.FLAGS
 
 static func base_spawn(team: int) -> Vector3:
-	if map_id == TRENCH_MAP:
-		return Trench.home(team)
-	if map_id == 1:
-		return Forest.SPAWNS[team]
-	return Vector3(0, 0, 27.1 if team == 0 else -27.6)
+	return Maps.bases[map_id][team]
 
 static func obstacles(from: Vector3, to: Vector3, margin: float = 0.32) -> Array:
-	if map_id == TRENCH_MAP:
-		return Forest.boxes_between(Trench.cells, from, to, margin)
-	return Forest.nearby(from, to, margin) if map_id == 1 else Forest.boxes_between(construction_cells, from, to, margin)
+	return Forest.boxes_between(Maps.grids[map_id], from, to, margin)
 
 static func obstacle_hulls() -> Dictionary[AABB, Hull]:
 	if map_id == TRENCH_MAP:
-		return {}
+		return Trench.hulls
 	return Forest.hulls if map_id == 1 else Layout.hulls
 
 static func gun_mounts() -> Array:
@@ -115,9 +107,7 @@ static func direction(yaw: float, pitch: float) -> Vector3:
 	return Vector3(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
 
 static func ground(x: float, z: float) -> float:
-	if map_id == TRENCH_MAP:
-		return Trench.ground(x, z)
-	return Forest.ground(x, z) if map_id == 1 else Layout.ground(x, z)
+	return Maps.ground(map_id,x,z)
 
 static func clear_camera_ground(at: Vector3) -> Vector3:
 	# Include the near plane around the camera, not just its origin.
@@ -140,9 +130,11 @@ static func floor_height(point: Vector3, limit: float, margin: float = ACTOR_RAD
 			continue
 		var hull: Hull = hulls.get(box)
 		if hull != null:
+			if hull.trunk:
+				continue
 			var top := Vector3(point.x, box.end.y + 0.01, point.z)
 			var hit: Variant = hull.intersect(top, Vector3(point.x, support, point.z), 0.0, margin)
-			if hit != null and hit.y <= limit:
+			if hit != null and hit.y <= limit and hull.contact_plane(hit,0.0).normal.y >= 0.7071:
 				support = maxf(support, hit.y)
 		elif box.end.y <= limit:
 			support = box.end.y
@@ -152,7 +144,7 @@ static func grounded_at(point: Vector3, vertical: float) -> bool:
 	return vertical <= 0.04 and point.y <= floor_height(point, point.y + FLOOR_EPSILON) + FLOOR_EPSILON
 
 static func body_height(stance: int) -> float:
-	return [1.76, 1.17, 0.59][stance]
+	return [STANDING_HEIGHT, CROUCH_HEIGHT, 0.59][stance]
 
 static func body_blocked(point: Vector3, height: float, radius: float = ACTOR_RADIUS) -> bool:
 	var hulls := obstacle_hulls()
@@ -165,10 +157,68 @@ static func body_blocked(point: Vector3, height: float, radius: float = ACTOR_RA
 				return true
 	return false
 
+static func trapping_rocks(point: Vector3, height: float, radius := ACTOR_RADIUS) -> Array[AABB]:
+	var rocks: Array[AABB] = []
+	if map_id != 1:
+		return rocks
+	var hulls := obstacle_hulls()
+	for box: AABB in obstacles(point, point, radius):
+		var hull: Hull = hulls.get(box)
+		if hull != null and hull.rock and hull.intersect(point + Vector3.UP * FLOOR_EPSILON,
+				point + Vector3.UP * height, 0.0, radius) != null:
+			rocks.append(box)
+	return rocks
+
+static func rock_exit(point: Vector3, rocks: Array[AABB], height: float) -> Vector3:
+	# Leave the containing rock only. Never cross a nearby wall or move to another storey.
+	var hulls := obstacle_hulls()
+	for ring in range(1, 23):
+		var distance := ring * 0.18
+		for sector in 16:
+			var candidate := point + Vector3.RIGHT.rotated(Vector3.UP, sector * TAU / 16.0) * distance
+			if maxf(absf(candidate.x), absf(candidate.z)) > bounds() - ACTOR_RADIUS:
+				continue
+			candidate.y = floor_height(candidate, point.y + STEP_HEIGHT + FLOOR_EPSILON)
+			if candidate.y > point.y + STEP_HEIGHT or candidate.y < point.y - 0.9 or body_blocked(candidate, height):
+				continue
+			var start := point + Vector3.UP * 0.32
+			var end := candidate + Vector3.UP * 0.32
+			var blocked := false
+			for box: AABB in obstacles(start, end):
+				if box in rocks or box.grow(0.10).intersects_segment(start, end) == null:
+					continue
+				var hull: Hull = hulls.get(box)
+				if hull == null or hull.intersect(start, end, 0.10) != null:
+					blocked = true
+					break
+			if not blocked:
+				return candidate
+	return Vector3.INF
+
+static func clip_rock_descent(from: Vector3, to: Vector3, radius: float) -> Vector3:
+	if map_id != 1:
+		return to
+	var hulls := obstacle_hulls()
+	var limit := to
+	for box: AABB in obstacles(from, to, radius):
+		var hull: Hull = hulls.get(box)
+		if hull == null or not hull.rock:
+			continue
+		var contact: Variant = hull.intersect(from, limit, 0.0, radius)
+		if contact != null:
+			limit = contact
+	return limit
+
 static func horizontal_step(from: Vector3, candidate: Vector3, can_step: bool, height: float) -> Vector3:
-	if map_id == TRENCH_MAP:
-		var rise := ground(candidate.x, candidate.z) - from.y
-		if rise > from.distance_to(candidate) * 0.78 + 0.012:
+	var terrain := ground(candidate.x,candidate.z)
+	if terrain > from.y + 0.0001:
+		var advance := from.distance_to(candidate)
+		if not can_step or terrain-from.y > advance*tan(deg_to_rad(MAX_SLOPE_DEGREES))+0.0001:
+			return from
+		# Reject diagonal zig-zags on a face whose steepest gradient is too high.
+		var dx := ground(candidate.x+0.04,candidate.z)-ground(candidate.x-0.04,candidate.z)
+		var dz := ground(candidate.x,candidate.z+0.04)-ground(candidate.x,candidate.z-0.04)
+		if Vector2(dx,dz).length() > 0.08*tan(deg_to_rad(MAX_SLOPE_DEGREES))+0.0001:
 			return from
 	if can_step:
 		var support := floor_height(candidate, from.y + STEP_HEIGHT + FLOOR_EPSILON)
@@ -280,7 +330,19 @@ static func move(state: Dictionary, keys: int, yaw: float) -> void:
 	if not knocked and not recovering and move_ladder(state, keys, yaw):
 		return
 	state.ladder = 0
-	var grounded := grounded_at(p, state.v)
+	if map_id == 1 and not knocked:
+		var rocks := trapping_rocks(p, body_height(state.stance))
+		if not rocks.is_empty():
+			var exit := rock_exit(p, rocks, body_height(state.stance))
+			if exit.is_finite():
+				state.p = exit
+				state.v = 0.0
+				state.planar = Vector2.ZERO
+				state.drift = Vector2.ZERO
+				state.air_tuck = false
+				return
+	var support_radius := DOWN_SUPPORT_RADIUS if knocked else ACTOR_RADIUS
+	var grounded: bool = state.v <= 0.04 and p.y <= floor_height(p, p.y + FLOOR_EPSILON, support_radius) + FLOOR_EPSILON
 	var stance := 0
 	if keys & CROUCH:
 		stance = 1
@@ -292,7 +354,7 @@ static func move(state: Dictionary, keys: int, yaw: float) -> void:
 	elif recovering:
 		state.recover -= 1
 		keys = keys & 15 if state.recover < GET_UP_MOVE_TICKS else 0
-		stance = 2 if state.recover > GET_UP_TICKS * 0.55 else 1
+		stance = 2 if state.recover > GET_UP_TICKS * 0.55 or body_blocked(p, CROUCH_HEIGHT) else 1
 	var jumping := grounded and not knocked and not recovering and stance != 2 and bool(keys & JUMP)
 	var tucked: bool = state.get("air_tuck", false)
 	if knocked or recovering or grounded:
@@ -342,7 +404,7 @@ static func move(state: Dictionary, keys: int, yaw: float) -> void:
 		vertical = JUMP_SPEED
 	drift = drift.move_toward(Vector2.ZERO, (10.4 if grounded else 1.85) * TICK)
 	var next_v := vertical - GRAVITY * TICK
-	var can_step := grounded and not jumping
+	var can_step := grounded and not jumping and not knocked
 	var height := DOWN_COLLISION_HEIGHT if knocked else body_height(stance)
 	var border := bounds()
 	var requested_x := clampf(p.x + (planar.x + drift.x) * TICK, -border, border)
@@ -355,7 +417,7 @@ static func move(state: Dictionary, keys: int, yaw: float) -> void:
 	if not is_equal_approx(requested_z, next.z):
 		planar.y = 0.0
 		drift.y = 0.0
-	var floor_y := floor_height(next, next.y + FLOOR_EPSILON)
+	var floor_y := floor_height(next, next.y + FLOOR_EPSILON, support_radius)
 	var proposed_y := next.y + (vertical + next_v) * 0.5 * TICK
 	var on_floor := false
 	if proposed_y > next.y:
@@ -367,6 +429,13 @@ static func move(state: Dictionary, keys: int, yaw: float) -> void:
 		proposed_y = floor_y
 		next_v = 0.0
 		on_floor = true
+	if proposed_y < next.y and map_id == 1:
+		var foot := Vector3(next.x, proposed_y, next.z)
+		var contact := clip_rock_descent(next, foot, support_radius)
+		if not contact.is_equal_approx(foot):
+			proposed_y = contact.y
+			next_v = 0.0
+			on_floor = true
 	next.y = proposed_y
 	state.p = next
 	state.planar = planar
@@ -374,8 +443,8 @@ static func move(state: Dictionary, keys: int, yaw: float) -> void:
 	state.v = next_v
 	state.air_tuck = tucked and not on_floor
 	if knocked:
-		var travel := Vector2(next.x - p.x, next.z - p.z).length_squared()
-		update_rest(state, on_floor, travel / (TICK * TICK))
+		var stationary := next.distance_squared_to(p) < 0.00000001 and drift.length_squared() < 0.000001 and is_zero_approx(next_v)
+		update_rest(state, on_floor and stationary, not body_blocked(next, body_height(2)))
 	var desired := float(bool(keys & LEAN_RIGHT)) - float(bool(keys & LEAN_LEFT))
 	if stance == 2:
 		desired = 0.0
@@ -448,12 +517,27 @@ static func move_ladder(state: Dictionary, keys: int, yaw: float) -> bool:
 	state.raise_ticks = SPRINT_RAISE_TICKS
 	return true
 
-static func update_rest(state: Dictionary, grounded: bool, planar_speed_squared: float) -> void:
+static func update_rest(state: Dictionary, motionless: bool, can_rise: bool) -> void:
 	state.down = maxi(1, state.down - 1)
-	if grounded and planar_speed_squared < 0.035:
-		state.quiet_ticks = mini(DOWN_REST_TICKS, state.quiet_ticks + 1)
+	if motionless:
+		state.quiet_ticks = mini(DOWN_SETTLE_TICKS + DOWN_REST_TICKS, state.quiet_ticks + 1)
 	else:
 		state.quiet_ticks = 0
-	if state.down == 1 and state.quiet_ticks >= DOWN_REST_TICKS:
+	if state.get("hp", 100) <= 0 or state.down != 1 or state.quiet_ticks < DOWN_SETTLE_TICKS + DOWN_REST_TICKS:
+		return
+	if can_rise:
 		state.down = 0
 		state.recover = GET_UP_TICKS
+	else:
+		# A narrow support probe can settle beside a stair riser while the wider
+		# body still overlaps it. Clear that overlap on this floor without stepping up.
+		var at: Vector3 = state.p
+		for distance: float in [0.12, 0.22, 0.34]:
+			for angle in range(8):
+				var probe := at + Vector3.RIGHT.rotated(Vector3.UP, angle * PI * 0.25) * distance
+				probe.y = floor_height(probe, at.y + FLOOR_EPSILON, DOWN_SUPPORT_RADIUS)
+				if absf(probe.y - at.y) > 0.10 or body_blocked(probe, body_height(2)):
+					continue
+				state.p = probe
+				state.quiet_ticks = 0
+				return

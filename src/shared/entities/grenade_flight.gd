@@ -7,6 +7,9 @@ const SMOKE_TICKS := 770
 const FIRE_TICKS := 450
 const RELEASE_TICKS := 11
 const GESTURE_SECONDS := 0.47
+const FLOOR_BOUNCE := 0.42
+const WALL_BOUNCE := 0.32
+const REST_SPEED := 1.05
 
 static func fuse_ticks(weapon: int) -> int:
 	match weapon:
@@ -39,6 +42,8 @@ static func launch(eye: Vector3, yaw: float, pitch: float) -> Vector3:
 	return Arena.world_hit(eye, hand, Arena.GRENADE_RADIUS).move_toward(eye, 0.023)
 
 static func step(grenade: Dictionary, dt: float, shatters: bool) -> bool:
+	if grenade.get("resting", false):
+		return false
 	var start: Vector3 = grenade.p
 	var velocity_now: Vector3 = grenade.velocity + Vector3.DOWN * Arena.GRAVITY * dt
 	var remaining := dt
@@ -53,13 +58,17 @@ static func step(grenade: Dictionary, dt: float, shatters: bool) -> bool:
 			return true
 		remaining *= 1.0 - clampf(start.distance_to(contact) / maxf(start.distance_to(destination), 0.0001), 0.0, 1.0)
 		var normal := Arena.surface_normal(contact, velocity_now, Arena.GRENADE_RADIUS)
-		var impact_speed := maxf(0.0, -velocity_now.dot(normal))
-		var tangent := velocity_now.slide(normal)
-		if normal.y > 0.60 and impact_speed < 0.80:
-			velocity_now = tangent.move_toward(Vector3.ZERO, 4.2 * dt)
-		else:
-			velocity_now = tangent * 0.80 + normal * impact_speed * (0.43 if normal.y > 0.60 else 0.52)
-		start = contact + normal * 0.004
+		var floor_contact := normal.y > 0.70
+		var restitution := FLOOR_BOUNCE if floor_contact else WALL_BOUNCE
+		var normal_speed := velocity_now.dot(normal)
+		# Lose energy along the surface as well as across it. Keep the
+		# unspent part of the tick so glancing throws still round corners.
+		velocity_now = (velocity_now - 2.0 * minf(normal_speed, 0.0) * normal) * restitution
+		start = contact + normal * 0.012
+		if floor_contact and velocity_now.length_squared() < REST_SPEED * REST_SPEED:
+			velocity_now = Vector3.ZERO
+			grenade.resting = true
+			break
 	grenade.p = start
 	grenade.velocity = velocity_now
 	return false

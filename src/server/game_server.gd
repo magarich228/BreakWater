@@ -73,6 +73,7 @@ func remove_member(id: int) -> void:
 	room.leave(id)
 	membership.erase(id)
 	if room.members.is_empty():
+		room.body_world.get_parent().queue_free()
 		rooms.erase(code)
 	directory_dirty = true
 
@@ -135,6 +136,7 @@ func _on_room_request(action: int, code: String, fill: int, seconds: int, allowe
 			minutes = settings[1].to_int()
 		code = make_code()
 		rooms[code] = MatchRoom.new(clampi(fill, 0, Arena.MAX_BOTS) + 1, seconds, allowed, selected_map, mode, minutes)
+		rooms[code].enable_physics(self)
 	elif action == 2:
 		code = code.strip_edges().to_upper()
 		if code.length() != 5 or not rooms.has(code):

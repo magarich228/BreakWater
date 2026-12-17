@@ -1,0 +1,328 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/shared/entities/ragdoll_body.gd" id="1_pdk70"]
+
+[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_i7fck"]
+friction = 0.88
+bounce = 0.035
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_slk2d"]
+radius = 0.168
+height = 0.52
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_v175q"]
+radius = 0.1325
+height = 0.3
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_15ldr"]
+radius = 0.079500005
+height = 0.24
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_qa7q7"]
+radius = 0.079500005
+height = 0.24
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_v6vmk"]
+radius = 0.0901
+height = 0.32
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ycrin"]
+radius = 0.0901
+height = 0.23
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_37awk"]
+radius = 0.095400006
+height = 0.38
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_y3kii"]
+radius = 0.095400006
+height = 0.38
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_gt7r3"]
+radius = 0.079500005
+height = 0.41
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_4etqi"]
+radius = 0.079500005
+height = 0.41
+
+[node name="Ragdoll" type="Node3D" unique_id=1438807935]
+
+[node name="Torso" type="RigidBody3D" parent="." unique_id=1525928922]
+physics_interpolation_mode = 1
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.9593702e-17, 1.18, 0)
+collision_layer = 4
+collision_mask = 2
+mass = 5.2
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "Torso"
+metadata/center = Vector3(0, 0.23, 0)
+
+[node name="Collider" type="CollisionShape3D" parent="Torso" unique_id=1535021454]
+shape = SubResource("CapsuleShape3D_slk2d")
+
+[node name="Head" type="RigidBody3D" parent="." unique_id=2005651442]
+physics_interpolation_mode = 1
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.9593702e-17, 1.5849999, 0)
+collision_layer = 4
+collision_mask = 2
+mass = 0.9
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "Head"
+metadata/center = Vector3(0, 0.16, 0)
+metadata/parent_segment = "Torso"
+
+[node name="Collider" type="CollisionShape3D" parent="Head" unique_id=415544961]
+shape = SubResource("CapsuleShape3D_v175q")
+
+[node name="ArmLeft" type="RigidBody3D" parent="." unique_id=1054175816]
+physics_interpolation_mode = 1
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.218, 1.251, -0.082)
+collision_layer = 4
+collision_mask = 2
+mass = 0.8
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "ArmLeft"
+metadata/center = Vector3(-0.013, -0.089, -0.07)
+metadata/parent_segment = "Torso"
+
+[node name="Collider" type="CollisionShape3D" parent="ArmLeft" unique_id=1458426048]
+transform = Transform3D(0.94062555, -0.1140614, -0.31970856, 0.1140614, -0.780882, 0.61417675, -0.31970856, -0.61417675, -0.72150755, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_15ldr")
+
+[node name="ArmRight" type="RigidBody3D" parent="." unique_id=179744454]
+physics_interpolation_mode = 1
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.218, 1.251, -0.082)
+collision_layer = 4
+collision_mask = 2
+mass = 0.8
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "ArmRight"
+metadata/center = Vector3(0.013, -0.089, -0.07)
+metadata/parent_segment = "Torso"
+
+[node name="Collider" type="CollisionShape3D" parent="ArmRight" unique_id=155057707]
+transform = Transform3D(0.94062555, 0.1140614, 0.31970856, -0.1140614, -0.780882, 0.61417675, 0.31970856, -0.61417675, -0.72150755, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_qa7q7")
+
+[node name="ArmLeft_Forearm" type="RigidBody3D" parent="." unique_id=1669714940]
+physics_interpolation_mode = 1
+transform = Transform3D(0.7479631, 0.4925428, 0.4449189, -0.54997635, 0.8351802, 0, -0.37158746, -0.24469487, 0.8955709, -0.21212763, 1.1722069, -0.31211764)
+collision_layer = 4
+collision_mask = 2
+mass = 0.53
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "ArmLeft/Forearm"
+metadata/center = Vector3(0.068, 0.057, -0.135)
+metadata/parent_segment = "ArmLeft"
+
+[node name="Collider" type="CollisionShape3D" parent="ArmLeft_Forearm" unique_id=1934126505]
+transform = Transform3D(0.8690318, 0.42092556, 0.26001042, -0.42092556, 0.35283458, 0.83566105, 0.26001042, -0.83566105, 0.4838028, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_v6vmk")
+
+[node name="ArmRight_Forearm" type="RigidBody3D" parent="." unique_id=442334370]
+physics_interpolation_mode = 1
+transform = Transform3D(0.627016, -0.3714505, -0.6847448, 0.50968605, 0.86036044, 0, 0.5891273, -0.34900486, 0.72878295, 0.22333932, 1.176382, -0.27171415)
+collision_layer = 4
+collision_mask = 2
+mass = 0.53
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "ArmRight/Forearm"
+metadata/center = Vector3(-0.068, 0.057, -0.082)
+metadata/parent_segment = "ArmRight"
+
+[node name="Collider" type="CollisionShape3D" parent="ArmRight_Forearm" unique_id=758288019]
+transform = Transform3D(0.7847663, -0.5628299, -0.25954652, 0.5628299, 0.47178376, 0.6787066, -0.25954652, -0.6787066, 0.68701744, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_ycrin")
+
+[node name="LegLeft" type="RigidBody3D" parent="." unique_id=321533143]
+physics_interpolation_mode = 1
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.116, 0.68, 0)
+collision_layer = 4
+collision_mask = 2
+mass = 1.55
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "LegLeft"
+metadata/center = Vector3(0, -0.2, 0)
+metadata/parent_segment = "Torso"
+
+[node name="Collider" type="CollisionShape3D" parent="LegLeft" unique_id=797854453]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_37awk")
+
+[node name="LegRight" type="RigidBody3D" parent="." unique_id=1413373966]
+physics_interpolation_mode = 1
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.116, 0.68, 0)
+collision_layer = 4
+collision_mask = 2
+mass = 1.55
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "LegRight"
+metadata/center = Vector3(0, -0.2, 0)
+metadata/parent_segment = "Torso"
+
+[node name="Collider" type="CollisionShape3D" parent="LegRight" unique_id=56334253]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_y3kii")
+
+[node name="LegLeft_Shin" type="RigidBody3D" parent="." unique_id=941797600]
+physics_interpolation_mode = 1
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.116, 0.26, -0.005999999)
+collision_layer = 4
+collision_mask = 2
+mass = 0.93
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "LegLeft/Shin"
+metadata/center = Vector3(0, -0.21, -0.02)
+metadata/parent_segment = "LegLeft"
+
+[node name="Collider" type="CollisionShape3D" parent="LegLeft_Shin" unique_id=1594786057]
+transform = Transform3D(1, 0, 0, 0, -0.99549544, 0.09480855, 0, -0.09480855, -0.99549544, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_gt7r3")
+
+[node name="LegRight_Shin" type="RigidBody3D" parent="." unique_id=1533267872]
+physics_interpolation_mode = 1
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.116, 0.26, -0.005999999)
+collision_layer = 4
+collision_mask = 2
+mass = 0.93
+physics_material_override = SubResource("PhysicsMaterial_i7fck")
+gravity_scale = 1.38
+continuous_cd = true
+max_contacts_reported = 4
+linear_damp = 0.18
+angular_damp = 0.49
+script = ExtResource("1_pdk70")
+metadata/segment = "LegRight/Shin"
+metadata/center = Vector3(0, -0.21, -0.02)
+metadata/parent_segment = "LegRight"
+
+[node name="Collider" type="CollisionShape3D" parent="LegRight_Shin" unique_id=1143672520]
+transform = Transform3D(1, 0, 0, 0, -0.99549544, 0.09480855, 0, -0.09480855, -0.99549544, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_4etqi")
+
+[node name="JointHead" type="ConeTwistJoint3D" parent="." unique_id=876390983]
+transform = Transform3D(0, 1, 0, 1, 0, 0, 0, 0, -1, 1.9593702e-17, 1.425, 0)
+node_a = NodePath("../Torso")
+node_b = NodePath("../Head")
+swing_span = 0.6031858
+twist_span = 0.45989427
+bias = 0.27
+
+[node name="JointArmLeft" type="ConeTwistJoint3D" parent="." unique_id=165780441]
+transform = Transform3D(-0.11406143, -0.98949987, 0.08876926, -0.78088206, 0.1445337, 0.607728, -0.6141769, 0, -0.78916836, -0.205, 1.34, -0.012)
+node_a = NodePath("../Torso")
+node_b = NodePath("../ArmLeft")
+swing_span = 1.2901474
+twist_span = 0.96429443
+bias = 0.27
+
+[node name="JointArmRight" type="ConeTwistJoint3D" parent="." unique_id=1303357377]
+transform = Transform3D(0.11406143, -0.98949987, -0.08876926, -0.78088206, -0.1445337, 0.607728, -0.6141769, 0, -0.78916836, 0.205, 1.34, -0.012)
+node_a = NodePath("../Torso")
+node_b = NodePath("../ArmRight")
+swing_span = 1.2901474
+twist_span = 0.96429443
+bias = 0.27
+
+[node name="JointArmLeft_Forearm" type="HingeJoint3D" parent="." unique_id=1875278722]
+transform = Transform3D(-0.21829599, 0.62681586, 0.7479631, 0.32486174, 0.7694094, -0.54997635, -0.9202238, 0.12292694, -0.37158746, -0.231, 1.1620001, -0.152)
+node_a = NodePath("../ArmLeft")
+node_b = NodePath("../ArmLeft_Forearm")
+angular_limit/enable = true
+angular_limit/upper = 1.9373155
+angular_limit/lower = -0.61086524
+
+[node name="JointArmRight_Forearm" type="HingeJoint3D" parent="." unique_id=571348164]
+transform = Transform3D(0.35023707, -0.695834, 0.62701607, 0.49106884, 0.7064499, 0.5096861, -0.79761225, 0.12939708, 0.58912736, 0.231, 1.1620001, -0.152)
+node_a = NodePath("../ArmRight")
+node_b = NodePath("../ArmRight_Forearm")
+angular_limit/enable = true
+angular_limit/upper = 1.9373155
+angular_limit/lower = -0.61086524
+
+[node name="JointLegLeft" type="ConeTwistJoint3D" parent="." unique_id=1992257259]
+transform = Transform3D(0, -1, 0, -1, 0, 0, 0, 0, -1, -0.116, 0.88, 0)
+node_a = NodePath("../Torso")
+node_b = NodePath("../LegLeft")
+swing_span = 1.1225958
+twist_span = 0.6082472
+bias = 0.27
+
+[node name="JointLegRight" type="ConeTwistJoint3D" parent="." unique_id=1811829022]
+transform = Transform3D(0, -1, 0, -1, 0, 0, 0, 0, -1, 0.116, 0.88, 0)
+node_a = NodePath("../Torso")
+node_b = NodePath("../LegRight")
+swing_span = 1.1225958
+twist_span = 0.6082472
+bias = 0.27
+
+[node name="JointLegLeft_Shin" type="HingeJoint3D" parent="." unique_id=1074920502]
+transform = Transform3D(0, 0, 1, -0.9954955, 0.0948091, 0, -0.0948091, -0.9954955, 0, -0.116, 0.47, 0.014)
+node_a = NodePath("../LegLeft")
+node_b = NodePath("../LegLeft_Shin")
+angular_limit/enable = true
+angular_limit/upper = 0.2617994
+angular_limit/lower = -1.9373155
+
+[node name="JointLegRight_Shin" type="HingeJoint3D" parent="." unique_id=1138146913]
+transform = Transform3D(0, 0, 1, -0.9954955, 0.0948091, 0, -0.0948091, -0.9954955, 0, 0.116, 0.47, 0.014)
+node_a = NodePath("../LegRight")
+node_b = NodePath("../LegRight_Shin")
+angular_limit/enable = true
+angular_limit/upper = 0.2617994
+angular_limit/lower = -1.9373155

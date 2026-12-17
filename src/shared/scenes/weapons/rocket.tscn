@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_jm75v"]
+albedo_color = Color(0.20392157, 0.23921569, 0.25490198, 1)
+roughness = 0.88
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_6klye"]
+top_radius = 0.032
+bottom_radius = 0.032
+height = 0.24
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_oapc7"]
+albedo_color = Color(0.41568628, 0.4392157, 0.2784314, 1)
+roughness = 0.88
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_bickc"]
+top_radius = 0.068
+bottom_radius = 0.035
+height = 0.13
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_8d0nq"]
+albedo_color = Color(0.49164706, 0.5121176, 0.3722353, 1)
+roughness = 0.88
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_a3oar"]
+top_radius = 0.004
+bottom_radius = 0.068
+height = 0.21
+
+[node name="Rocket" type="Node3D" unique_id=396304327]
+
+[node name="@MeshInstance3D@466" type="MeshInstance3D" parent="." unique_id=1286396520]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0.11)
+material_override = SubResource("StandardMaterial3D_jm75v")
+mesh = SubResource("CylinderMesh_6klye")
+
+[node name="@MeshInstance3D@467" type="MeshInstance3D" parent="." unique_id=1439014064]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0.014)
+material_override = SubResource("StandardMaterial3D_oapc7")
+mesh = SubResource("CylinderMesh_bickc")
+
+[node name="@MeshInstance3D@468" type="MeshInstance3D" parent="." unique_id=349774792]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, -0.148)
+material_override = SubResource("StandardMaterial3D_8d0nq")
+mesh = SubResource("CylinderMesh_a3oar")

@@ -118,7 +118,7 @@ static func build_ground() -> AStar3D:
 	for x in range(-limit, limit + 1):
 		for z in range(-limit, limit + 1):
 			var at := Vector3(x * 2, Arena.ground(x * 2, z * 2), z * 2)
-			if Arena.body_blocked(at, Arena.body_height(0)):
+			if Arena.body_blocked(at, Arena.CROUCH_HEIGHT):
 				continue
 			var id := nav.get_available_point_id()
 			nav.add_point(id, at)
@@ -130,7 +130,7 @@ static func build_ground() -> AStar3D:
 				continue
 			var a := nav.get_point_position(tiles[tile])
 			var b := nav.get_point_position(tiles[next])
-			if absf(a.y - b.y) <= 1.25 and clear_walk(a, b):
+			if absf(a.y - b.y) <= 1.25 and clear_walk(a, b, Arena.CROUCH_HEIGHT):
 				nav.connect_points(tiles[tile], tiles[next])
 	if Arena.map_id == 1:
 		link_forest_buildings(nav)
@@ -144,7 +144,7 @@ static func link_forest_buildings(nav: AStar3D) -> void:
 			for z in range(ceili(deck.position.z + 0.24), floori(deck.end.z - 0.24) + 1):
 				var key := Vector3i(x, roundi(height * 100.0), z)
 				var at := Vector3(x, height, z)
-				if not floors.has(key) and not Arena.body_blocked(at, Arena.body_height(0)):
+				if not floors.has(key) and not Arena.body_blocked(at, Arena.CROUCH_HEIGHT):
 					var id := nav.get_available_point_id()
 					nav.add_point(id, at)
 					floors[key] = id
@@ -154,7 +154,7 @@ static func link_forest_buildings(nav: AStar3D) -> void:
 			if not floors.has(key + offset):
 				continue
 			var other: int = floors[key + offset]
-			if clear_walk(nav.get_point_position(id), nav.get_point_position(other)):
+			if clear_walk(nav.get_point_position(id), nav.get_point_position(other), Arena.CROUCH_HEIGHT):
 				nav.connect_points(id, other)
 	for flight: Array in Arena.Forest.stairs:
 		var start: Vector3 = flight[0]
@@ -185,7 +185,7 @@ static func forest_landing(nav: AStar3D, at: Vector3) -> PackedInt64Array:
 	var result := PackedInt64Array()
 	for id in nav.get_point_ids():
 		var point := nav.get_point_position(id)
-		if absf(at.y - point.y) < 0.30 and at.distance_squared_to(point) < 6.25 and clear_walk(at, point):
+		if absf(at.y - point.y) < 0.30 and at.distance_squared_to(point) < 6.25 and clear_walk(at, point, Arena.CROUCH_HEIGHT):
 			result.append(id)
 	return result
 
@@ -201,7 +201,7 @@ static func build() -> AStar3D:
 				point.y = Arena.floor_height(point, level + 0.045, 0.06)
 				if layer > 0 and absf(point.y - level) > 0.045:
 					continue
-				if Arena.body_blocked(point, Arena.body_height(0)):
+				if Arena.body_blocked(point, Arena.CROUCH_HEIGHT):
 					continue
 				var id := nav.get_available_point_id()
 				nav.add_point(id, point)
@@ -215,13 +215,13 @@ static func build() -> AStar3D:
 					continue
 				var a := nav.get_point_position(tiles[tile])
 				var b := nav.get_point_position(tiles[neighbor])
-				if short_walk(a, b):
+				if short_walk(a, b, Arena.CROUCH_HEIGHT):
 					nav.connect_points(tiles[tile], tiles[neighbor])
 	for flight: Array in Layout.stairs:
 		link_stairs(nav, tiles, flight[0], flight[1])
 	return nav
 
-static func clear_walk(a: Vector3, b: Vector3) -> bool:
+static func clear_walk(a: Vector3, b: Vector3, height: float = Arena.STANDING_HEIGHT) -> bool:
 	if Arena.map_id == Arena.TRENCH_MAP:
 		var last_height := a.y
 		var run := (b - a).slide(Vector3.UP).length()
@@ -230,7 +230,7 @@ static func clear_walk(a: Vector3, b: Vector3) -> bool:
 			var at := a.lerp(b, float(index) / samples)
 			at.y = Arena.ground(at.x, at.z)
 			if (absf(at.y - last_height) > run / samples * 0.79 + 0.025
-					or Arena.body_blocked(at, Arena.body_height(0))):
+					or Arena.body_blocked(at, height)):
 				return false
 			last_height = at.y
 		return true
@@ -240,11 +240,11 @@ static func clear_walk(a: Vector3, b: Vector3) -> bool:
 		if absf(sample.y - floor_y) > Arena.STEP_HEIGHT:
 			return false
 		sample.y = floor_y
-		if Arena.body_blocked(sample, Arena.body_height(0)):
+		if Arena.body_blocked(sample, height):
 			return false
 	return true
 
-static func short_walk(a: Vector3, b: Vector3) -> bool:
+static func short_walk(a: Vector3, b: Vector3, height: float = Arena.STANDING_HEIGHT) -> bool:
 	if absf(a.y - b.y) > 0.30 or a.distance_squared_to(b) > 12.25:
 		return false
 	var last := a
@@ -252,7 +252,7 @@ static func short_walk(a: Vector3, b: Vector3) -> bool:
 	for index in range(1, count + 1):
 		var at := a.lerp(b, float(index) / count)
 		at.y = Arena.floor_height(at, last.y + 0.27, 0.06)
-		if absf(at.y - last.y) > 0.23 or Arena.body_blocked(at, Arena.body_height(0)):
+		if absf(at.y - last.y) > 0.23 or Arena.body_blocked(at, height):
 			return false
 		last = at
 	return absf(last.y - b.y) < 0.17
@@ -288,5 +288,5 @@ static func link_landing(nav: AStar3D, tiles: Dictionary, node: int, center: Vec
 				continue
 			var point := nav.get_point_position(tiles[tile])
 			var landing := nav.get_point_position(node)
-			if point.distance_squared_to(center) <= 2.45 and clear_walk(landing, point):
+			if point.distance_squared_to(center) <= 2.45 and clear_walk(landing, point, Arena.CROUCH_HEIGHT):
 				nav.connect_points(node, tiles[tile])

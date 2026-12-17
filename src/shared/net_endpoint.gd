@@ -1,7 +1,7 @@
 extends Node
 
 const SNAPSHOT_CHUNK_SIZE := 1240
-const SNAPSHOT_MAX_SIZE := 8192
+const SNAPSHOT_MAX_SIZE := 16384
 
 # Both endpoints expose the same RPC table at the same scene path.
 @rpc("any_peer", "call_remote", "reliable", 0)

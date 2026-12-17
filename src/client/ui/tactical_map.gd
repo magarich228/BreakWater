@@ -21,6 +21,7 @@ var map_id := 0
 var limit := 32.0
 var terrain: ImageTexture
 var positions: Array = []
+var minimap_markers := PackedVector2Array()
 var objectives: Array = []
 var allies := PackedVector2Array()
 var show_flags := true
@@ -36,6 +37,7 @@ func set_map(id: int) -> void:
 	map_id = id
 	limit = Arena.bounds()
 	positions = Arena.flags()
+	minimap_markers.clear()
 	spawn_bases = [Arena.base_spawn(0), Arena.base_spawn(1)]
 	if not atlases.has(map_id):
 		atlases[map_id] = render_atlas()
@@ -177,9 +179,13 @@ func draw_minimap_flags(area: Rect2, lower: Vector2, width: float, own: Vector2)
 		return
 	var origin := own.clamp(border.position + Vector2.ONE, border.end - Vector2.ONE)
 	var occupied := PackedVector2Array()
+	var initializing := minimap_markers.size() != positions.size()
+	if initializing:
+		minimap_markers.resize(positions.size())
 	var targets := PackedVector2Array()
 	for flag: Vector3 in positions:
 		targets.append(project(area, lower, width, Vector2(flag.x, flag.z)))
+	var anchored := anchor_minimap_flags(targets)
 	# Reserve space for visible objectives first when several point in the same direction.
 	for offscreen in [false, true]:
 		for index in range(targets.size()):
@@ -187,12 +193,36 @@ func draw_minimap_flags(area: Rect2, lower: Vector2, width: float, own: Vector2)
 			if (not border.has_point(target)) != offscreen:
 				continue
 			var bearing := origin.direction_to(target) if offscreen else Vector2.ZERO
-			var preferred := edge_flag_position(border, origin, bearing) if offscreen else target
-			var marker := free_flag_position(border, preferred, occupied, offscreen)
-			occupied.append(marker)
+			var preferred := edge_flag_position(border, origin, bearing) if offscreen else anchored[index].clamp(border.position, border.end)
+			var desired := free_flag_position(border, preferred, occupied, offscreen)
+			occupied.append(desired)
+			var marker := desired if initializing else slide_minimap_marker(minimap_markers[index], desired, border, get_process_delta_time())
+			minimap_markers[index] = marker
 			if not offscreen and marker != target:
 				draw_line(target, marker, Color("#c4cbc3"), 1.0, true)
 			draw_minimap_flag(marker, bearing, index)
+
+func anchor_minimap_flags(targets: PackedVector2Array) -> PackedVector2Array:
+	var anchored := PackedVector2Array()
+	# Lay out nearby flags before clipping to the viewport. The arrangement then
+	# translates with the map and stays the same as the player's position changes.
+	for target: Vector2 in targets:
+		var marker := target
+		if not flag_position_is_free(marker, anchored):
+			for step in range(1, targets.size() + 1):
+				for direction: Vector2 in FLAG_OFFSETS:
+					marker = target + direction.normalized() * FLAG_SPACING * step
+					if flag_position_is_free(marker, anchored):
+						break
+				if flag_position_is_free(marker, anchored):
+					break
+		anchored.append(marker)
+	return anchored
+
+func slide_minimap_marker(previous: Vector2, desired: Vector2, border: Rect2, delta: float) -> Vector2:
+	# Several objectives can project onto one pixel column on different floors.
+	# Switching slots (or crossing the inset edge) must not teleport their labels.
+	return previous.move_toward(desired, minf(delta, 0.035) * 155.0).clamp(border.position, border.end)
 
 func edge_flag_position(border: Rect2, origin: Vector2, bearing: Vector2) -> Vector2:
 	var corner := Vector2(border.end.x if bearing.x > 0.0 else border.position.x,

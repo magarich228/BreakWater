@@ -1,11 +1,7 @@
-extends Node3D
-
-const Arena = preload("res://src/shared/arena.gd")
+extends "res://src/shared/entities/body_physics.gd"
 const Rules = preload("res://src/shared/match_rules.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
-const ConstructionSite = preload("res://src/client/maps/construction_site.gd")
 const ForestSite = preload("res://src/client/maps/forest_site.gd")
-const TrenchSite = preload("res://src/client/maps/trench_site.gd")
 const Forest = preload("res://src/shared/maps/forest_layout.gd")
 const VehicleModels = preload("res://src/client/entities/vehicle_view.gd")
 const VehiclePhysics = preload("res://src/shared/entities/vehicle_sim.gd")
@@ -17,6 +13,7 @@ const Reticle = preload("res://src/client/ui/reticle.gd")
 const BloodEffects = preload("res://src/client/effects/blood_effects.gd")
 const WeaponTransition = preload("res://src/client/entities/weapon_transition.gd")
 const InfantryMotion = preload("res://src/client/entities/infantry_motion.gd")
+const Fields = preload("res://src/shared/entities/fields.gd")
 const Grenade = preload("res://src/shared/entities/grenade_flight.gd")
 const VOICE_LINES := ["First Blood", "Double Kill", "Triple Kill", "Rampage"]
 const VOICE_FILES := ["warlord_first_blood", "warlord_double_kill", "warlord_triple_kill", "warlord_rampage"]
@@ -28,20 +25,8 @@ const INK := Color("#101d24")
 const TEXT := Color("#e7eeec")
 const DEFAULT_SERVER_HOST := "cleverrabbit819.ddns.net"
 const DEFAULT_SERVER_PORT := 28740
-const RAGDOLL_SEGMENTS := [
-	["Torso", "", Vector3(0, 0.23, 0), Vector3(0.39, 0.48, 0.26), 5.2, 0.0, 0.0],
-	["Head", "Torso", Vector3(0, 0.16, 0), Vector3(0.25, 0.30, 0.25), 0.9, 36.0, 31.0],
-	["ArmLeft", "Torso", Vector3(-0.013, -0.089, -0.07), Vector3(0.15, 0.24, 0.22), 0.8, 77.0, 65.0],
-	["ArmRight", "Torso", Vector3(0.013, -0.089, -0.07), Vector3(0.15, 0.24, 0.22), 0.8, 77.0, 65.0],
-	["ArmLeft/Forearm", "ArmLeft", Vector3(0.068, 0.057, -0.135), Vector3(0.19, 0.17, 0.32), 0.53, 65.0, 28.0],
-	["ArmRight/Forearm", "ArmRight", Vector3(-0.068, 0.057, -0.082), Vector3(0.19, 0.17, 0.23), 0.53, 65.0, 28.0],
-	["LegLeft", "Torso", Vector3(0, -0.20, 0), Vector3(0.18, 0.38, 0.18), 1.55, 67.0, 41.0],
-	["LegRight", "Torso", Vector3(0, -0.20, 0), Vector3(0.18, 0.38, 0.18), 1.55, 67.0, 41.0],
-	["LegLeft/Shin", "LegLeft", Vector3(0, -0.21, -0.02), Vector3(0.15, 0.41, 0.18), 0.93, 95.0, 12.0],
-	["LegRight/Shin", "LegRight", Vector3(0, -0.21, -0.02), Vector3(0.15, 0.41, 0.18), 0.93, 95.0, 12.0],
-]
-
-var camera := Camera3D.new()
+@onready var camera: Camera3D = $Camera
+@onready var gesture_pose: Node3D = $Camera/Gesture
 var map_root: Node3D
 var map_id := -1
 var map_picker := OptionButton.new()
@@ -53,11 +38,11 @@ var quad_models: Dictionary = {}
 var gun_models: Dictionary = {}
 var interaction_hint := Label.new()
 var visible_quads: Dictionary = {}
-var soldier_templates: Dictionary[int, Node3D] = {}
+const SOLDIERS = [preload("res://src/shared/scenes/characters/blue.tscn"), preload("res://src/shared/scenes/characters/red.tscn")]
 var third_person_material := StandardMaterial3D.new()
-var sun := DirectionalLight3D.new()
-var map_environment := Environment.new()
-var weapon_model := Node3D.new()
+@onready var sun: DirectionalLight3D = $Sun
+@onready var map_environment: Environment = $Atmosphere.environment
+@onready var weapon_model: Node3D = $Camera/Held
 var weapon_transition := WeaponTransition.new()
 var throw_gestures: Dictionary = {}
 var weapons: Array[Node3D] = []
@@ -68,7 +53,6 @@ var predicted_shots: Dictionary = {}
 var effects: Array = []
 var shells: Array = []
 var blasts: Array = []
-var ragdolls: Dictionary = {}
 var blood := BloodEffects.new()
 var pending_pools: Dictionary = {}
 var grenade_models: Dictionary = {}
@@ -105,6 +89,7 @@ var voice_tracks: Array[AudioStream] = []
 var voice_player := AudioStreamPlayer.new()
 var voice_queue := PackedInt32Array()
 var smoke_material := StandardMaterial3D.new()
+var flame_material := ShaderMaterial.new()
 var screen_smoke_material := StandardMaterial3D.new()
 var muzzle_flare: ArrayMesh
 var pellet_mesh := CapsuleMesh.new()
@@ -151,6 +136,8 @@ var pause_panel := PanelContainer.new()
 var hud := Control.new()
 var status := Label.new()
 var ping_label := Label.new()
+var fps_label := Label.new()
+var fps_refresh := 0.0
 var address := LineEdit.new()
 var port := SpinBox.new()
 var code := LineEdit.new()
@@ -280,85 +267,36 @@ func _exit_tree() -> void:
 		AudioServer.remove_bus(bus)
 
 func make_world() -> void:
-	var environment := WorldEnvironment.new()
-	environment.environment = map_environment
-	var sky := Sky.new()
-	var atmosphere := ProceduralSkyMaterial.new()
-	atmosphere.sky_top_color = Color("#547c91")
-	atmosphere.sky_horizon_color = Color("#b4bdb4")
-	atmosphere.ground_bottom_color = Color("#67828b")
-	atmosphere.ground_horizon_color = Color("#b4bdb4")
-	sky.sky_material = atmosphere
-	environment.environment.background_mode = Environment.BG_SKY
-	environment.environment.sky = sky
-	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.environment.ambient_light_color = Color("#d4e4e6")
-	environment.environment.ambient_light_energy = 0.55
-	add_child(environment)
-	sun.rotation_degrees = Vector3(-48, -32, 0)
-	sun.light_color = Color("#ffdbaf")
-	sun.light_energy = 1.0
-	sun.shadow_enabled = true
-	add_child(sun)
 	third_person_material.vertex_color_use_as_albedo = true
 	third_person_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	load_map(0)
-	add_child(camera)
-	camera.current = true
-	camera.fov = 79
-	camera.near = 0.035
-	camera.add_child(weapon_model)
-	build_climb_hands()
+	climb_hands.assign([$Camera/Left,$Camera/Right])
 	for slot in range(Equipment.NAMES.size()):
 		var weapon := Armory.build(self, weapon_model, slot)
 		weapons.append(weapon)
-		if Equipment.slot_for(slot) == 1:
-			build_pistol_hands(weapon, slot)
-			continue
 		if slot in Equipment.THROWN:
 			weapon.set_meta("throw_shell", weapon.get_children())
-		InfantryMesh.span(self, weapon, Vector3(0.12, -0.20, 0.28), Vector3(0.041, -0.111, 0.064),
-			0.059, 0.042, Color("#53605e"))
-		if slot in Equipment.TOOLS:
-			InfantryMesh.span(self, weapon, Vector3(0.041, -0.111, 0.064), Vector3(0.038, -0.055, -0.111),
-				0.044, 0.039, Color("#343d3a"))
-			continue
-		var support_hand := Node3D.new()
-		support_hand.name = "SupportHand"
-		weapon.add_child(support_hand)
-		InfantryMesh.span(self, support_hand, Vector3(-0.19, -0.18, 0.007), Vector3(-0.041, -0.066, -0.270),
-			0.059, 0.050, Color("#53605e"))
-		InfantryMesh.span(self, weapon, Vector3(0.043, -0.13, 0.088), Vector3(0.034, -0.096, 0.015),
-			0.042, 0.033, Color("#303737"))
-		InfantryMesh.span(self, support_hand, Vector3(-0.059, -0.082, -0.212), Vector3(-0.035, -0.058, -0.305),
-			0.045, 0.041, Color("#343d3a"))
+		var grip := 1 if Equipment.slot_for(slot)==1 else 0
+		if slot==Equipment.DUAL:
+			grip = 10
+		elif slot in Equipment.TOOLS:
+			grip = 3
+		var hands := (load("res://src/shared/scenes/characters/hands_%d.tscn" % grip) as PackedScene).instantiate()
+		for part in hands.find_children("*","",true,false):
+			part.owner = null
+		for hand in hands.get_children():
+			var parent := weapon.get_node(NodePath(hand.name)) if slot==Equipment.DUAL else weapon
+			hand.reparent(parent,false)
+		hands.free()
 	overview()
 
 	# Camera-only meshes must not cast dozens of shadows onto world geometry.
 	for part: MeshInstance3D in camera.find_children("*", "MeshInstance3D", true, false):
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-func build_pistol_hands(weapon: Node3D, slot: int) -> void:
-	var paired := slot == Equipment.DUAL
-	for side in [-1, 1]:
-		var hand := Node3D.new()
-		if paired:
-			var pistol := weapon.get_node("LeftPistol" if side < 0 else "RightPistol") as Node3D
-			pistol.add_child(hand)
-		else:
-			weapon.add_child(hand)
-		if side < 0 and not paired:
-			hand.name = "SupportHand"
-		var x: float = 0.0 if paired else (0.020 if side > 0 else -0.035)
-		var wrist := Vector3(x, -0.133 if side > 0 or paired else -0.15, 0.094)
-		var elbow := Vector3(side * 0.21, -0.24, 0.365)
-		InfantryMesh.span(self, hand, elbow, wrist, 0.077, 0.053, Color("#53605e"))
-		var palm := Vector3(x * (1.0 if paired else 0.61), -0.086 if side > 0 or paired else -0.12, 0.036)
-		InfantryMesh.span(self, hand, wrist, palm, 0.054, 0.045, Color("#303737"))
-
 func pose_dual_pistols(held: Node3D, cycle: float, irons: float, reload_pose: float, swing: float) -> void:
-	var kick := (1.0 - smoothstep(0.10, 0.88, cycle)) * lerpf(1.0, 0.66, irons)
+	var kick := (1.0 - smoothstep(0.10, 0.88, cycle)) * lerpf(1.0, 0.15, irons)
 	var settle := sin(PI * smoothstep(0.58, 1.0, cycle)) * 0.09
 	for side: int in [-1, 1]:
 		var pistol := held.get_node("LeftPistol" if side < 0 else "RightPistol") as Node3D
@@ -371,19 +309,7 @@ func pose_dual_pistols(held: Node3D, cycle: float, irons: float, reload_pose: fl
 		var pivot := Vector3(0, -0.124, 0.089)
 		pistol.position = wrist + pivot - pistol.basis * pivot
 
-func build_climb_hands() -> void:
-	for side in [-1, 1]:
-		var arm := Node3D.new()
-		camera.add_child(arm)
-		arm.position = Vector3(side * 0.23, -0.22, -0.39)
-		InfantryMesh.span(self, arm, Vector3(side * 0.11, -0.43, 0.18), Vector3(0, -0.07, 0.025),
-			0.071, 0.056, Color("#53605e"))
-		InfantryMesh.span(self, arm, Vector3(0, -0.075, 0.03), Vector3(0, 0.045, 0),
-			0.052, 0.046, Color("#303737"))
-		climb_hands.append(arm)
-		arm.hide()
-
-func animate_climb_hands(actor: Dictionary, delta: float) -> void:
+func animate_climb_hands(actor: Dictionary, _delta: float) -> void:
 	for arm in climb_hands:
 		arm.visible = actor.ladder > 0 and actor.hp > 0 and actor.down == 0
 	if actor.ladder == 0:
@@ -394,11 +320,7 @@ func animate_climb_hands(actor: Dictionary, delta: float) -> void:
 	if climb_rung != rung and climb_rung != -999:
 		play_local_sound(7, -23.0)
 	climb_rung = rung
-	for index in range(climb_hands.size()):
-		var side := -1.0 if index == 0 else 1.0
-		var stride := height / Forest.RUNG_SPACING * TAU + index * PI
-		var target := Vector3(side * 0.23, -0.22 + cos(stride) * 0.18, -0.39 + sin(stride) * 0.07)
-		climb_hands[index].position = climb_hands[index].position.lerp(target, 1.0 - exp(-delta * 32.0))
+	Armory.sample(camera,"climb",fposmod(height/Forest.RUNG_SPACING,1.0))
 
 func load_map(id: int) -> void:
 	Arena.select_map(id)
@@ -422,18 +344,14 @@ func load_map(id: int) -> void:
 	if is_instance_valid(map_root):
 		remove_child(map_root)
 		map_root.queue_free()
-	map_root = Node3D.new()
+	map_root = Arena.Maps.scenes[id].instantiate()
 	add_child(map_root)
 	flags.clear()
 	quad_models.clear()
 	gun_models.clear()
 	visible_quads.clear()
 	if id == 1:
-		ForestSite.build(self)
-	elif trench:
-		TrenchSite.build(self)
-	else:
-		ConstructionSite.build(self)
+		ForestSite.optimize(self)
 	var mounts := Arena.gun_mounts()
 	for index in range(mounts.size()):
 		var gun := VehicleModels.gun(self, mounts[index])
@@ -522,6 +440,15 @@ func make_interface() -> void:
 	ping_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ping_label.add_theme_font_size_override("font_size", 15)
 	ping_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(fps_label)
+	fps_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	fps_label.offset_left = -158
+	fps_label.offset_right = -24
+	fps_label.offset_top = 32
+	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fps_label.add_theme_font_size_override("font_size", 15)
+	fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	set_ping()
 
 	root.add_child(menu)
@@ -669,7 +596,7 @@ void fragment() {
 	room_label.add_theme_color_override("font_color", NEUTRAL)
 	bar.add_child(room_label)
 	bar.add_child(scores)
-	for index in range(maxi(Arena.Layout.FLAGS.size(), Arena.Forest.FLAGS.size())):
+	for index in range(5):
 		var indicator := label("")
 		objective_labels.append(indicator)
 		bar.add_child(indicator)
@@ -976,6 +903,12 @@ func set_status(message: String, online: bool, busy: bool = false) -> void:
 	join_button.disabled = not online
 	connect_button.disabled = online or busy
 
+func refresh_fps(delta: float) -> void:
+	fps_refresh -= delta
+	if fps_refresh <= 0.0:
+		fps_refresh = 0.5
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+
 func set_ping(milliseconds: int = -1) -> void:
 	ping_label.text = "Пинг: —" if milliseconds < 0 else "Пинг: %d мс" % milliseconds
 
@@ -1190,6 +1123,8 @@ func update_weapon_label(actor: Dictionary) -> void:
 		name_text += " · %s [B]" % ("Авто" if actor.vss_auto else "Одиночный")
 	elif actor.weapon == Equipment.GLOCK and get_parent().supports_fire_mode:
 		name_text += " · %s [B]" % ("Очередь по 3" if actor.glock_burst else "Одиночный")
+	elif actor.weapon == Equipment.REVOLVER:
+		name_text += " · %s [B]" % ("Быстрый" if actor.get("fan",false) else "Удерживай ЛКМ")
 	var ammo_text := str(actor.ammo) if actor.weapon in Equipment.THROWN else "%d / %d" % [actor.ammo, actor.reserve]
 	if actor.weapon == Equipment.DRILL:
 		ammo_text = "ЛКМ — ремонт"
@@ -1325,7 +1260,14 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 		var pose := actor.duplicate()
 		if match_mode == Rules.DEATHMATCH:
 			pose.team = 1
+		if before.has("bones") and actor.has("bones"):
+			pose.bones = []
+			for i in actor.bones.size():
+				pose.bones.append(before.bones[i].interpolate_with(actor.bones[i],blend))
 		pose.pitch = lerpf(before.pitch, actor.pitch, blend)
+		if actor.recover > 0 or before.recover > 0 and actor.down == 0:
+			var start: float = before.recover if before.down == 0 else Arena.GET_UP_TICKS
+			pose.recover = lerpf(start, actor.recover, blend)
 		var model := render_soldier(id, pose, before.p.lerp(actor.p, blend),
 			lerp_angle(before.yaw, actor.yaw, blend), delta)
 		sync_body_fire(id, pose, model, model.position.distance_squared_to(camera.position) < 48.0 * 48.0)
@@ -1360,7 +1302,7 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 	crosshair.impact = hit_left
 	crosshair.aimed = aiming and local.weapon != Equipment.DUAL
 	var angular_spread := Equipment.spread(local.weapon, aiming, local.stance, local.planar.length(),
-		not Arena.grounded_at(p, local.v), local.kick)
+		not Arena.grounded_at(p, local.v), local.kick,local.pressure,local.get("fan",false))
 	crosshair.spread = lerpf(crosshair.spread, clampf(angular_spread * 215.0, 0.0, 21.0), minf(delta * 16.0, 1.0))
 	crosshair.show_aim = weapon_ready and not local.sprint and gesture.is_empty()
 	crosshair.hurt = hurt_time
@@ -1385,10 +1327,7 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 		item[1] += delta
 		var mesh: MeshInstance3D = item[0]
 		var age: float = item[1]
-		mesh.scale = Vector3.ONE * (0.25 + age * 10)
-		var tint: Color = mesh.material_override.albedo_color
-		tint.a = clampf(1.0 - age / 0.55, 0, 1)
-		mesh.material_override.albedo_color = tint
+		mesh.material_override.set_shader_parameter("progress",minf(1,age/0.55))
 		if age >= 0.55:
 			mesh.queue_free()
 			blasts.remove_at(index)
@@ -1471,17 +1410,19 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 	var bob := lerpf(0.020, 0.058, sprint_pose)
 	gun_pos += Vector3(swing * bob, lift * bob * 0.57 - landing_pose * 0.104, recoil)
 	gun_pos += Vector3(-0.027 * jump_pose, -0.055 * jump_pose, 0.031 * absf(jump_pose))
-	gun_pos += Vector3(-0.08, 0.12, -0.16) * presentation_pose
-	gun_pos += Vector3(0.155, -0.34, 0.078) * switching
-	var gun_rotation := Vector3(-0.54, 0.20, 0.39) * sprint_pose
-	gun_rotation += Vector3(0.18, 0.17, 0.36) * presentation_pose
+	Armory.sample(camera,"reload",reload_progress)
+	gun_pos += gesture_pose.position
+	var gun_rotation := Vector3(-0.54, 0.20, 0.39) * sprint_pose + gesture_pose.rotation
+	Armory.sample(camera,"switch",weapon_transition.phase)
+	gun_pos += gesture_pose.position
+	gun_rotation += gesture_pose.rotation
 	gun_rotation += Vector3(lift * 0.042, swing * -0.08, swing * 0.10) * sprint_pose
-	gun_rotation += Vector3(-0.48, 0.22, 0.50) * switching
 	gun_rotation.x += recoil * 0.34 - landing_pose * 0.14 - jump_pose * 0.12
 	var sight := Vector3(0, 0, -0.41 if sidearm else -0.31) - Armory.aim_point(held, shown)
 	var irons := smoothstep(0.10, 0.995, aim_weight)
 	gun_pos = gun_pos.lerp(sight, irons)
-	gun_pos.z += recoil * irons * 0.37
+	gun_pos.z += recoil * irons * 0.12
+	cycle_pose *= lerpf(1.0, 0.38 if shown in Equipment.SHOTGUNS else 0.09, irons)
 	gun_rotation *= 1.0 - irons
 	if shown == Equipment.DUAL:
 		gun_pos = Vector3(0, -0.19, -0.47).lerp(Vector3(0, -0.133, -0.51), irons)
@@ -1490,21 +1431,14 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 		gun_pos.y += presentation_pose * 0.062
 		gun_rotation = Vector3(-0.49 * sprint_pose - 0.45 * switching + presentation_pose * 0.24, 0, 0)
 		pose_dual_pistols(held, cycle, irons, presentation_pose, swing)
-	elif manual_cycle:
-		gun_pos += Vector3(0.051, -0.10, 0.052) * cycle_pose
-		gun_rotation += Vector3(-0.15, 0.02, 0.17) * cycle_pose
 	else:
-		gun_pos += Vector3(0.0, -0.026, 0.036) * cycle_pose
-		gun_rotation.x += 0.075 * cycle_pose
+		Armory.sample(camera,"pump" if manual_cycle else "recoil",cycle_pose)
+		gun_pos += gesture_pose.position
+		gun_rotation += gesture_pose.rotation
 	if hand_throw:
-		var wind := smoothstep(0.0, 0.11, throw_time)
-		var release := smoothstep(0.10, 0.27, throw_time)
-		var hand_at := Vector3(0.26, -0.31, -0.31).lerp(Vector3(0.35, -0.10, -0.12), wind)
-		gun_pos = hand_at.lerp(Vector3(0.11, -0.07, -0.57), release)
-		gun_rotation = Vector3(0.45 * wind - release * 0.88, 0.18 * wind, 0.35 * wind - 0.24 * release)
-		if gesture[2]:
-			gun_pos = Vector3(0.27, -0.38, -0.19).lerp(Vector3(0.11, -0.15, -0.53), release)
-			gun_rotation = Vector3(-0.36 * wind + release * 0.79, 0.13 * wind, 0.24 * wind)
+		Armory.sample(camera,"underhand" if gesture[2] else "throw",clampf(throw_time,0.0,1.0))
+		gun_pos = gesture_pose.position
+		gun_rotation = gesture_pose.rotation
 	elif throwing:
 		var recover := 1.0 - smoothstep(0.30, Grenade.GESTURE_SECONDS, throw_time)
 		gun_pos += Vector3(0.11, -0.26, 0.06) * recover
@@ -1583,26 +1517,54 @@ func render_soldier(id: int, actor: Dictionary, place: Vector3, facing: float, d
 		var transition: RefCounted = model.get_meta("switch")
 		transition.reset(actor.weapon)
 		model.get_node("Rig").transform = Transform3D.IDENTITY
+		model.remove_meta("recovery_heading")
+		model.remove_meta("recovery_face_up")
+		model.remove_meta("recovery_side")
 		remove_ragdoll(id)
 	model.position = place
-	var turn := smoothstep(0.50, 0.96, 1.0 - float(actor.recover) / Arena.GET_UP_TICKS)
-	var heading := lerp_angle(actor.fall_yaw, facing, turn) if actor.recover > 0 else (0.0 if actor.ladder else facing)
+	var remaining: float = actor.recover
+	if remaining > 0.0 and not audible:
+		remaining = minf(float(Arena.GET_UP_TICKS), remaining + 1.0 - Engine.get_physics_interpolation_fraction())
+	var visual_recovery: bool = not grounded_actor and actor.recover > 0
+	var waiting_for_landing := false
+	if not grounded_actor and ragdolls.has(id):
+		var assembly: Node3D = ragdolls[id][0]
+		if visual_recovery or assembly.has_meta("visual_get_up") or assembly.has_meta("landing_wait"):
+			var torso := assembly.get_child(0) as RagdollBody
+			if not assembly.has_meta("remote") and not assembly.has_meta("visual_get_up") and not torso.freeze and float(assembly.get_meta("physical_rest", 0.0)) < Arena.DOWN_REST_TICKS * Arena.TICK:
+				assembly.set_meta("landing_wait", true)
+				waiting_for_landing = true
+			if not waiting_for_landing:
+				if not assembly.has_meta("visual_get_up"):
+					var basis: Basis = torso.get_node("Skin").global_basis.orthonormalized()
+					model.set_meta("recovery_face_up", (-basis.z).dot(Vector3.UP) > 0.18)
+					model.set_meta("recovery_side", -1.0 if basis.x.dot(Vector3.UP) > 0.0 else 1.0)
+					var direction := basis.y.slide(Vector3.UP)
+					model.set_meta("recovery_heading", atan2(-direction.x, -direction.z) if direction.length_squared() > 0.1 else actor.fall_yaw)
+				var previous := float(assembly.get_meta("visual_get_up", Arena.GET_UP_TICKS))
+				remaining = maxf(0.0, previous - delta * 60.0)
+				assembly.set_meta("visual_get_up", remaining)
+				visual_recovery = true
+	var turn := smoothstep(0.50, 0.96, 1.0 - remaining / Arena.GET_UP_TICKS)
+	var heading := lerp_angle(float(model.get_meta("recovery_heading", actor.fall_yaw)), facing, turn) if visual_recovery else (0.0 if actor.ladder else facing)
 	model.basis = Basis.looking_at(Arena.direction(heading, 0.0))
-	if not grounded_actor and actor.recover > 0:
-		pose_get_up(model, actor.recover, actor.planar.length(), delta)
+	if visual_recovery and not waiting_for_landing:
+		pose_get_up(model, remaining, actor.planar.length(), delta)
 		model.get_meta("weapon").hide()
 	var detailed_body := not audible or place.distance_squared_to(camera.position) < 42.0 * 42.0
-	if grounded_actor and detailed_body and not ragdolls.has(id):
+	if grounded_actor and (detailed_body or actor.has("bones")) and not ragdolls.has(id):
 		ragdolls[id] = [make_ragdoll(actor, model, place), actor.life]
 	if grounded_actor and ragdolls.has(id):
-		update_ragdoll(ragdolls[id][0], actor, place, delta)
+		update_ragdoll(ragdolls[id][0], actor, delta)
 	elif grounded_actor:
 		model.rotation.y = actor.fall_yaw
 		pose_get_up(model, Arena.GET_UP_TICKS, 0.0, delta)
 		model.get_meta("weapon").hide()
-	elif ragdolls.has(id) and actor.recover > 0:
+	elif ragdolls.has(id) and waiting_for_landing:
+		update_ragdoll(ragdolls[id][0], actor, delta)
+	elif ragdolls.has(id) and visual_recovery:
 		var assembly: Node3D = ragdolls[id][0]
-		if blend_ragdoll_to_stand(assembly, model, actor.recover):
+		if blend_ragdoll_to_stand(assembly, model, remaining, delta):
 			remove_ragdoll(id)
 	elif ragdolls.has(id):
 		remove_ragdoll(id)
@@ -1680,45 +1642,47 @@ func move_knock_camera(own: int, body: Node3D, yaw: float, delta: float) -> void
 	camera.position = camera.position.lerp(chase, knock_view)
 	camera.basis = camera.basis.slerp(camera_basis, knock_view).orthonormalized()
 
-func pose_get_up(model: Node3D, remaining: int, speed: float, delta: float) -> void:
+func pose_get_up(model: Node3D, remaining: float, speed: float, delta: float) -> void:
 	var rig: Node3D = model.get_node("Rig")
 	var time := 1.0 - float(remaining) / Arena.GET_UP_TICKS
-	var roll := smootherstep(0.05, 0.43, time)
-	var push := smootherstep(0.15, 0.72, time)
-	var stand := smootherstep(0.47, 1.0, time)
+	var face_up: bool = model.get_meta("recovery_face_up", false)
+	var brace_side: float = model.get_meta("recovery_side", 1.0)
+	var clip := "rise_" + ("back" if face_up else "front") + ("_left" if brace_side < 0 else "_right")
+	Armory.sample(model, clip, time)
 	var motion: RefCounted = model.get_meta("motion")
 	motion.phase += speed * delta * 0.27
-	var phase: float = motion.phase * TAU
-	rig.position = Vector3(-0.15 * (1.0 - roll), (0.14 + roll * 0.18) * (1.0 - stand), 0.53 * (1.0 - push))
-	rig.rotation = Vector3(lerpf(-1.35, -0.55, push) * (1.0 - stand), 0, 0.34 * (1.0 - roll))
-	rig.rotate_object_local(Vector3.UP, 0.58 * (1.0 - roll))
-	rig.scale = Vector3.ONE
-	for side in ["Left", "Right"]:
-		var leg: Node3D = rig.get_node("Leg" + side)
-		var arm: Node3D = rig.get_node("Arm" + side)
-		var side_sign := -1.0 if side == "Left" else 1.0
-		var stepping := sin(phase) * clampf(speed * 0.22, 0.0, 0.38) * side_sign
-		var tuck := lerpf(0.40 + side_sign * 0.12, 0.66 + side_sign * 0.3, push)
-		leg.rotation.x = tuck * (1.0 - stand) + stepping
-		leg.rotation.z = side_sign * 0.10 * (1.0 - stand)
-		var plant := smootherstep(0.20, 0.58, time)
-		leg.get_node("Shin").rotation.x = -(0.82 + plant * (0.35 + side_sign * 0.15)) * (1.0 - stand)
-		leg.get_node("Shin/Foot").rotation = Vector3(0.13 * (1.0 - stand), 0, 0)
-		arm.rotation.x = (0.83 - push * (1.78 + side_sign * 0.25)) * (1.0 - stand)
-		arm.rotation.z = side_sign * 0.30 * (1.0 - stand)
-		arm.get_node("Forearm").rotation.x = (0.42 + plant * 0.30) * (1.0 - stand)
+	var step := sin(motion.phase * TAU) * clampf(speed * 0.22, 0.0, 0.38)
+	rig.get_node("LegLeft").rotation.x -= step
+	rig.get_node("LegRight").rotation.x += step
+	# Anchor the initial chest over the last physical torso, then transfer
+	# weight to the bracing wrist, knee and finally the leading boot.
+	var chest: Vector3 = rig.get_node("Torso").to_global(Vector3.UP*0.23)
+	var offset := model.to_local(chest).slide(Vector3.UP)
+	rig.position -= offset * (1.0-smootherstep(0.26,0.81,time))
+	var brace := smootherstep(0.22,0.44,time)*(1.0-smootherstep(0.56,0.75,time))
+	if brace>0.0:
+		var hand_at := model.to_global(Vector3(brace_side*0.33,0.08,-0.38))
+		hand_at.y = Arena.floor_height(hand_at,model.global_position.y+0.22,0.07)+0.06
+		motion.hold_foregrip(rig,hand_at,brace,brace_side<0)
+	var support_weight := smootherstep(0.31, 0.58, time) * (1.0 - smootherstep(0.90, 1.0, time))
+	if support_weight > 0.0:
+		# Follow the lower knee during the tuck and the sole on the final push.
+		var gap := INF
+		for side in ["Left", "Right"]:
+			var foot := rig.get_node("Leg" + side + "/Shin/Foot") as Node3D
+			var sole := foot.to_global(Vector3(0.0, -0.035, -0.025))
+			var floor_y := Arena.floor_height(sole, model.global_position.y + Arena.STEP_HEIGHT, 0.08)
+			gap = minf(gap, sole.y - floor_y)
+			var knee: Vector3 = foot.get_parent().global_position
+			gap = minf(gap,knee.y-0.075-Arena.floor_height(knee,model.global_position.y+0.22,0.07))
+		rig.position.y -= clampf(gap, -0.18, 0.40) * support_weight
 
 func smootherstep(from: float, to: float, value: float) -> float:
 	var t := clampf(inverse_lerp(from, to, value), 0.0, 1.0)
 	return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 
 func new_soldier(team: int) -> Node3D:
-	if not soldier_templates.has(team):
-		var template := make_soldier_rig(team)
-		template.hide()
-		add_child(template)
-		soldier_templates[team] = template
-	var body := soldier_templates[team].duplicate() as Node3D
+	var body := SOLDIERS[team].instantiate() as Node3D
 	add_child(body)
 	body.show()
 	var carried := build_carried_weapon(body.get_node("Rig"), 0)
@@ -1729,82 +1693,10 @@ func new_soldier(team: int) -> Node3D:
 	body.set_meta("kick", 0.0)
 	return body
 
-func make_soldier_rig(team: int) -> Node3D:
-	var body := Node3D.new()
-	body.set_meta("team", team)
-	var rig := Node3D.new()
-	rig.name = "Rig"
-	body.add_child(rig)
-	var color: Color = TEAM_COLORS[team]
-	var uniform := Color("#376b9c") if team == 0 else Color("#a44851")
-	var trousers := Color("#374a65") if team == 0 else Color("#643e4d")
-	var webbing := Color("#3d4b52") if team == 0 else Color("#4c4a43")
-	var visor := Color("#293640")
-	var torso := limb(rig, "Torso", Vector3(0, 0.95, 0))
-	InfantryMesh.tapered(self, torso, Vector3.ZERO, [
-		Vector3(-0.06, 0.137, 0.108), Vector3(0.04, 0.167, 0.119),
-		Vector3(0.24, 0.200, 0.138), Vector3(0.39, 0.239, 0.124),
-		Vector3(0.48, 0.112, 0.085)], uniform)
-	InfantryMesh.tapered(self, torso, Vector3(0, 0.02, -0.028), [
-		Vector3(0.11, 0.151, 0.105), Vector3(0.26, 0.177, 0.142),
-		Vector3(0.38, 0.153, 0.121)], webbing)
-	InfantryMesh.tapered(self, torso, Vector3.ZERO, [
-		Vector3(0.018, 0.173, 0.123), Vector3(0.074, 0.170, 0.121)], INK.lightened(0.10))
-	for side in [-1, 1]:
-		var strap := box(torso, Vector3(side * 0.106, 0.335, -0.15),
-			Vector3(0.053, 0.151, 0.021), color)
-		strap.rotation.z = side * 0.26
-	box(torso, Vector3(0, 0.29, 0.145), Vector3(0.28, 0.055, 0.02), color)
-	var head := limb(rig, "Head", Vector3(0, 1.425, 0))
-	InfantryMesh.tapered(self, head, Vector3.ZERO, [
-		Vector3(0.00, 0.066, 0.055), Vector3(0.08, 0.088, 0.083),
-		Vector3(0.153, 0.115, 0.101), Vector3(0.245, 0.116, 0.103)],
-		Color("#ac8265"))
-	var helmet := color.darkened(0.17)
-	InfantryMesh.tapered(self, head, Vector3(0, 0, 0.012), [
-		Vector3(0.147, 0.123, 0.119), Vector3(0.195, 0.151, 0.137),
-		Vector3(0.263, 0.151, 0.130), Vector3(0.321, 0.110, 0.100),
-		Vector3(0.345, 0.050, 0.055)], helmet)
-	InfantryMesh.tapered(self, head, Vector3(0, 0, -0.061), [
-		Vector3(0.137, 0.109, 0.052), Vector3(0.164, 0.127, 0.071),
-		Vector3(0.183, 0.119, 0.060)], visor)
-	var chin_guard := Color("#4c5653") if team == 0 else Color("#615444")
-	InfantryMesh.span(self, head, Vector3(-0.082, 0.122, -0.061), Vector3(0.080, 0.112, -0.056),
-		0.031, 0.031, chin_guard)
-	for sign_x in [-1, 1]:
-		var side := "Left" if sign_x < 0 else "Right"
-		var leg := limb(rig, "Leg" + side, Vector3(sign_x * 0.116, 0.88, 0))
-		InfantryMesh.span(self, leg, Vector3.ZERO, Vector3(0, -0.41, 0.014), 0.112, 0.076, trousers)
-		var shin := Node3D.new()
-		shin.name = "Shin"
-		shin.position = Vector3(0, -0.41, 0.014)
-		leg.add_child(shin)
-		InfantryMesh.span(self, shin, Vector3.ZERO, Vector3(0, -0.38, -0.01), 0.078, 0.054, trousers.darkened(0.07))
-		InfantryMesh.span(self, shin, Vector3(0, 0.032, -0.06), Vector3(0, -0.09, -0.069),
-			0.065, 0.045, webbing)
-		var foot := limb(shin, "Foot", Vector3(0, -0.380, -0.015))
-		InfantryMesh.tapered(self, foot, Vector3(0, -0.025, -0.027), [
-			Vector3(-0.036, 0.083, 0.130), Vector3(0.006, 0.086, 0.130),
-			Vector3(0.076, 0.060, 0.079)], INK.lightened(0.14))
-		var arm := limb(rig, "Arm" + side, Vector3(sign_x * 0.205, 1.34, -0.012))
-		var elbow := Vector3(sign_x * 0.026, -0.178, -0.14)
-		InfantryMesh.span(self, arm, Vector3.ZERO, elbow, 0.092, 0.065, uniform)
-		var forearm := Node3D.new()
-		forearm.name = "Forearm"
-		forearm.position = elbow
-		arm.add_child(forearm)
-		var wrist := Vector3(-sign_x * 0.137, 0.113, -0.27 if sign_x < 0 else -0.164)
-		forearm.set_meta("wrist", wrist)
-		InfantryMesh.span(self, forearm, Vector3.ZERO, wrist, 0.064, 0.048, uniform.darkened(0.12))
-		InfantryMesh.span(self, forearm, wrist * 0.84, wrist * 1.20, 0.047, 0.043, webbing)
-		box(arm, Vector3(sign_x * 0.064, -0.036, -0.052), Vector3(0.027, 0.067, 0.073), color)
-	InfantryMesh.bake_parts(rig, third_person_material)
-	return body
-
 func build_carried_weapon(rig: Node3D, slot: int) -> Node3D:
 	if not carried_templates.has(slot):
 		carried_templates[slot] = make_carried_template(slot)
-	var instance := carried_templates[slot].duplicate() as Node3D
+	var instance := carried_templates[slot].duplicate(Node.DUPLICATE_SCRIPTS) as Node3D
 	rig.add_child(instance)
 	return instance
 
@@ -1820,13 +1712,6 @@ func make_carried_template(slot: int) -> Node3D:
 	carried.set_meta("size", carried.scale)
 	carried.hide()
 	return carried
-
-func limb(rig: Node3D, segment_name: String, pivot: Vector3) -> Node3D:
-	var segment := Node3D.new()
-	segment.name = segment_name
-	segment.position = pivot
-	rig.add_child(segment)
-	return segment
 
 func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: float, audible: bool) -> void:
 	var rig: Node3D = model.get_node("Rig")
@@ -1929,258 +1814,44 @@ func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: fl
 			var grip_weight: float = (1.0 - running * 0.92) * (1.0 - release) * (1.0 - handling)
 			motion.hold_foregrip(rig, carried.to_global(Armory.support_grip(shown)), clampf(grip_weight, 0.0, 1.0))
 
-func ragdoll_surface(at: Vector3, size: Vector3) -> void:
-	var body := StaticBody3D.new()
-	body.position = at
-	body.collision_layer = 2
-	body.collision_mask = 0
-	map_root.add_child(body)
-	add_shape(body, size)
-
-func add_shape(body: CollisionObject3D, size: Vector3) -> void:
-	var collision := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = size
-	collision.shape = shape
-	body.add_child(collision)
-
-func make_ragdoll(actor: Dictionary, model: Node3D, place: Vector3) -> Node3D:
-	var assembly := Node3D.new()
-	add_child(assembly)
-	var dead: bool = actor.hp <= 0
-	assembly.set_meta("dead", dead)
-	var drift: Vector2 = actor.drift
-	var velocity := Vector3(drift.x, actor.v, drift.y)
-	var tumble := Vector3(drift.y * 0.32, randf_range(-0.25, 0.25), -drift.x * 0.32)
-	var rig: Node3D = model.get_node("Rig")
-	var support := Arena.floor_height(place, place.y + Arena.FLOOR_EPSILON)
-	if not dead and place.y <= support + 0.26:
-		model.rotation.y = actor.fall_yaw
-		pose_get_up(model, Arena.GET_UP_TICKS, 0.0, 0.0)
-	var torso_part := rig.get_node("Torso") as Node3D
-	var torso_center := torso_part.to_global(RAGDOLL_SEGMENTS[0][2])
-	var safe_center := place + Vector3.UP * Arena.DOWN_TORSO_HEIGHT
-	var translation := Vector3.ZERO if dead else safe_center - torso_center
-	var bodies: Dictionary = {}
-	for segment: Array in RAGDOLL_SEGMENTS:
-		var segment_name: String = segment[0]
-		var parent_name: String = segment[1]
-		var part: Node3D = rig.get_node(segment_name)
-		var center: Vector3 = segment[2]
-		var dimensions: Vector3 = segment[3]
-		var dimensions_scale := part.global_basis.get_scale().abs()
-		var body := RigidBody3D.new()
-		body.mass = segment[4]
-		body.collision_layer = 4
-		body.collision_mask = 6
-		body.linear_damp = 0.35
-		body.angular_damp = 0.68
-		body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
-		body.continuous_cd = true
-		body.set_meta("segment", segment_name)
-		body.set_meta("center", center)
-		assembly.add_child(body)
-		var collider := CollisionShape3D.new()
-		if segment_name == "Torso":
-			var shape := CapsuleShape3D.new()
-			shape.radius = 0.168
-			shape.height = 0.52
-			collider.shape = shape
-		else:
-			var shape := CapsuleShape3D.new()
-			shape.radius = minf(dimensions.x, minf(dimensions.y, dimensions.z)) * 0.53
-			shape.height = maxf(dimensions.x, maxf(dimensions.y, dimensions.z))
-			collider.shape = shape
-			collider.quaternion = Quaternion(Vector3.UP, center.normalized())
-		body.add_child(collider)
-		var orientation := part.global_basis.orthonormalized()
-		var at := part.to_global(center) + translation
-		body.global_transform = Transform3D(orientation, at)
-		var skin := Node3D.new()
-		skin.name = "Skin"
-		body.add_child(skin)
-		skin.top_level = true
-		skin.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		body.set_meta("skin_scale", dimensions_scale)
-		body.set_meta("visual_scale", dimensions_scale)
-		body.set_meta("parent_segment", parent_name)
-		if not parent_name.is_empty():
-			var parent_part := rig.get_node(parent_name) as Node3D
-			body.set_meta("socket", parent_part.to_local(part.global_position))
-		for mesh: Node3D in part.get_children():
-			if mesh.name != &"Forearm" and mesh.name != &"Shin" and mesh != model.get_meta("weapon") and mesh.name != &"ThrowProp":
-				skin.add_child(mesh.duplicate())
-		var lever := part.to_global(center) - torso_part.global_position
-		var flutter := Vector3(randf_range(-0.52, 0.52), randf_range(-0.3, 0.3), randf_range(-0.52, 0.52))
-		body.linear_velocity = velocity + tumble.cross(lever) * 0.24
-		body.angular_velocity = tumble + flutter
-		bodies[segment_name] = body
-	var shift := ragdoll_clearance(bodies.values())
-	translation += shift
-	for body: RigidBody3D in bodies.values():
-		body.global_position += shift
-		body.reset_physics_interpolation()
-	for segment: Array in RAGDOLL_SEGMENTS:
-		var parent_name: String = segment[1]
-		if not parent_name.is_empty():
-			add_ragdoll_joint(assembly, bodies[parent_name], bodies[segment[0]], rig.get_node(segment[0]), segment, translation)
-	if not dead:
-		var torso: RigidBody3D = bodies["Torso"]
-		var anchor := AnimatableBody3D.new()
-		anchor.name = "KnockAnchor"
-		anchor.sync_to_physics = false
-		anchor.collision_layer = 0
-		anchor.collision_mask = 0
-		assembly.add_child(anchor)
-		anchor.global_position = torso.global_position
-		var pin := PinJoint3D.new()
-		pin.name = "TorsoPin"
-		pin.set_param(PinJoint3D.PARAM_BIAS, 0.18)
-		pin.set_param(PinJoint3D.PARAM_IMPULSE_CLAMP, 3.2)
-		assembly.add_child(pin)
-		pin.global_position = anchor.global_position
-		pin.node_a = pin.get_path_to(anchor)
-		pin.node_b = pin.get_path_to(torso)
-	sync_ragdoll_skin(assembly)
-	return assembly
-
-func ragdoll_clearance(bodies: Array) -> Vector3:
-	var space := get_world_3d().direct_space_state
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.collision_mask = 2
-	var best := Vector3.ZERO
-	var fewest := bodies.size() + 1
-	for shift: Vector3 in [Vector3.ZERO, Vector3(0, 0.16, 0), Vector3(0, 0.31, 0),
-			Vector3(0.19, 0.22, 0), Vector3(-0.19, 0.22, 0), Vector3(0, 0.22, 0.19), Vector3(0, 0.22, -0.19),
-			Vector3(0, 0.54, 0), Vector3(0, 0.76, 0)]:
-		var blocked := 0
-		for body: RigidBody3D in bodies:
-			var collider := body.get_child(0) as CollisionShape3D
-			query.shape = collider.shape
-			query.transform = collider.global_transform
-			query.transform.origin += shift
-			if not space.intersect_shape(query, 1).is_empty():
-				blocked += 1
-		if blocked < fewest:
-			best = shift
-			fewest = blocked
-		if blocked == 0:
-			break
-	return best
-
-func sync_ragdoll_skin(assembly: Node3D) -> void:
-	var skins := {}
-	for node in assembly.get_children():
-		var body := node as RigidBody3D
-		if body == null:
-			continue
-		var skin := body.get_node("Skin") as Node3D
-		var parent_name: String = body.get_meta("parent_segment")
-		var scale: Vector3 = body.get_meta("visual_scale")
-		var pose := body.global_transform if body.freeze else body.get_global_transform_interpolated()
-		var basis := pose.basis.orthonormalized().scaled_local(scale)
-		var pivot: Vector3 = pose.origin - basis * Vector3(body.get_meta("center"))
-		if not parent_name.is_empty():
-			pivot = skins[parent_name].to_global(body.get_meta("socket"))
-		skin.global_transform = Transform3D(basis, pivot)
-		skins[body.get_meta("segment")] = skin
-
-func add_ragdoll_joint(assembly: Node3D, parent: RigidBody3D, body: RigidBody3D,
-		part: Node3D, segment: Array, translation: Vector3) -> void:
-	var name_path: String = segment[0]
-	var center: Vector3 = segment[2]
-	var part_basis := part.global_basis.orthonormalized()
-	var long_axis := part_basis * center.normalized()
-	var hinge_axis := long_axis.cross(part_basis.z).normalized()
-	var joint: Joint3D
-	var joint_basis: Basis
-	if name_path.ends_with("/Shin") or name_path.ends_with("/Forearm"):
-		var knee := HingeJoint3D.new()
-		knee.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
-		var shin := name_path.ends_with("/Shin")
-		knee.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(-88.0 if shin else -35.0))
-		knee.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(20.0 if shin else 94.0))
-		joint = knee
-		var axis := part_basis.x
-		var along := long_axis.slide(axis).normalized()
-		joint_basis = Basis(along, axis.cross(along), axis)
-	else:
-		var cone := ConeTwistJoint3D.new()
-		cone.swing_span = float(segment[5]) * 0.76
-		cone.twist_span = float(segment[6]) * 0.68
-		cone.bias = 0.49
-		joint = cone
-		joint_basis = Basis(long_axis, hinge_axis, long_axis.cross(hinge_axis))
-	assembly.add_child(joint)
-	joint.global_transform = Transform3D(joint_basis, part.global_position + translation)
-	joint.exclude_nodes_from_collision = true
-	joint.node_a = joint.get_path_to(parent)
-	joint.node_b = joint.get_path_to(body)
-
-func blend_ragdoll_to_stand(assembly: Node3D, model: Node3D, remaining: int) -> bool:
-	release_knock_anchor(assembly)
-	var blend := smootherstep(0.0, 0.41, 1.0 - float(remaining) / Arena.GET_UP_TICKS)
+func blend_ragdoll_to_stand(assembly: Node3D, model: Node3D, remaining: float, delta: float) -> bool:
+	var blend := smootherstep(0.0, 0.55, 1.0 - remaining / Arena.GET_UP_TICKS)
 	var rig := model.get_node("Rig")
 	for node in assembly.get_children():
 		var body := node as RigidBody3D
 		if body == null:
 			continue
-		if not body.freeze:
-			body.set_meta("recovery_start", body.get_global_transform_interpolated())
+		var part: Node3D = rig.get_node(body.get_meta("segment"))
+		var target := Transform3D(part.global_basis.orthonormalized(), part.to_global(body.get_meta("center")))
+		var target_rotation := target.basis.get_rotation_quaternion()
+		if not body.has_meta("recovery_origin"):
+			var skin := body.get_node("Skin") as Node3D
+			body.set_meta("recovery_origin", skin.to_global(body.get_meta("center")))
+			# Keep the correction in the first animation pose's local frame.
+			# Rechoosing the shortest arc to a moving target can flip at 180 degrees.
+			body.set_meta("recovery_offset", target_rotation.inverse() * skin.global_basis.orthonormalized().get_rotation_quaternion())
 			body.freeze = true
 			body.collision_layer = 0
 			body.collision_mask = 0
 			body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		var part: Node3D = rig.get_node(body.get_meta("segment"))
-		var target := Transform3D(part.global_basis.orthonormalized(), part.to_global(body.get_meta("center")))
-		var start: Transform3D = body.get_meta("recovery_start")
-		body.global_transform = start.interpolate_with(target, blend)
+		var offset: Quaternion = body.get_meta("recovery_offset")
+		var rotation := target_rotation * Quaternion.IDENTITY.slerp(offset, 1.0 - blend)
+		var skin_basis: Basis = body.get_node("Skin").global_basis.orthonormalized()
+		var displayed := skin_basis.get_rotation_quaternion()
+		var angle := displayed.angle_to(rotation)
+		if angle > 0.001:
+			rotation = displayed.slerp(rotation, minf(1.0, delta * 10.0 / angle))
+		var origin: Vector3 = body.get_meta("recovery_origin")
+		body.global_transform = Transform3D(Basis(rotation), origin.lerp(target.origin, blend))
 		var initial_scale: Vector3 = body.get_meta("skin_scale")
 		body.set_meta("visual_scale", initial_scale.lerp(part.global_basis.get_scale().abs(), blend))
+		if part.name == &"Shin":
+			var foot := body.get_node("Skin/Foot") as Node3D
+			if not foot.has_meta("recovery_rotation"):
+				foot.set_meta("recovery_rotation", foot.quaternion)
+			foot.quaternion = Quaternion(foot.get_meta("recovery_rotation")).slerp(part.get_node("Foot").quaternion, blend)
 	sync_ragdoll_skin(assembly)
-	return blend >= 1.0
-
-func update_ragdoll(assembly: Node3D, actor: Dictionary, place: Vector3, delta: float = Arena.TICK) -> void:
-	var torso: RigidBody3D = assembly.get_child(0)
-	var last_down := int(assembly.get_meta("down_ticks", 0))
-	assembly.set_meta("down_ticks", actor.down)
-	var died: bool = actor.hp <= 0 and not assembly.get_meta("dead")
-	if died:
-		assembly.set_meta("dead", true)
-		release_knock_anchor(assembly)
-	if died or torso.freeze or (last_down > 0 and actor.down > last_down + 5):
-		var drift: Vector2 = actor.drift
-		var velocity := Vector3(drift.x, actor.v, drift.y)
-		var previous_velocity := torso.linear_velocity
-		for node in assembly.get_children():
-			var body := node as RigidBody3D
-			if body != null:
-				var relative := (body.linear_velocity - previous_velocity).limit_length(0.45)
-				body.freeze = false
-				body.collision_layer = 4
-				body.collision_mask = 6
-				body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
-				body.reset_physics_interpolation()
-				body.linear_velocity = velocity + relative
-				body.angular_velocity = body.angular_velocity.limit_length(2.0)
-	var anchor := assembly.get_node_or_null("KnockAnchor") as AnimatableBody3D
-	if anchor != null and not anchor.is_queued_for_deletion():
-		var goal := place + Vector3.UP * Arena.DOWN_TORSO_HEIGHT
-		anchor.global_position = anchor.global_position.move_toward(goal, minf(delta, 0.05) * 10.0)
-	sync_ragdoll_skin(assembly)
-
-func release_knock_anchor(assembly: Node3D) -> void:
-	var pin := assembly.get_node_or_null("TorsoPin") as PinJoint3D
-	if pin != null and not pin.is_queued_for_deletion():
-		pin.node_a = NodePath()
-		pin.node_b = NodePath()
-		pin.queue_free()
-		assembly.get_node("KnockAnchor").queue_free()
-
-func remove_ragdoll(id: int) -> void:
-	if ragdolls.has(id):
-		ragdolls[id][0].queue_free()
-		ragdolls.erase(id)
+	return remaining <= 0.0
 
 func render_vehicles(previous: Dictionary, next: Dictionary, predicted: Dictionary,
 		blend: float, delta: float) -> void:
@@ -2354,7 +2025,7 @@ func body_fire_particles(smoke: bool) -> CPUParticles3D:
 	particles.scale_amount_max = 1.3
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.66, 0.74) if smoke else Vector2(0.34, 0.56)
-	quad.material = smoke_material
+	quad.material = smoke_material if smoke else flame_material
 	particles.mesh = quad
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.18, 0.63, 1.0])
@@ -2372,16 +2043,16 @@ func sync_zones(zones: Dictionary) -> void:
 		var cloud := CPUParticles3D.new()
 		cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var smoke: bool = zone[1] == Equipment.SMOKE
-		cloud.position = zone[0] + Vector3.UP * (0.50 if smoke else 0.13)
-		cloud.amount = 95 if smoke else 45
+		var emission := Fields.samples(zone[0], smoke)
+		cloud.position = emission[0] + Vector3.UP * (0.50 if smoke else 0.0)
+		cloud.amount = 125 if smoke else 98
 		cloud.lifetime = 3.8 if smoke else 0.78
 		cloud.explosiveness = 0.09 if smoke else 0.18
-		if smoke:
-			cloud.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-			cloud.emission_box_extents = Vector3(0.65, 0.25, 0.65)
-		else:
-			cloud.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-			cloud.emission_sphere_radius = 1.0
+		cloud.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
+		var offsets := PackedVector3Array()
+		for point in emission:
+			offsets.append(point-emission[0])
+		cloud.emission_points = offsets
 		cloud.direction = Vector3.UP
 		cloud.spread = 32.0
 		cloud.gravity = Vector3(0, 0.15 if smoke else 1.8, 0)
@@ -2391,7 +2062,7 @@ func sync_zones(zones: Dictionary) -> void:
 		cloud.scale_amount_max = 1.28
 		var quad := QuadMesh.new()
 		quad.size = Vector2(3.0, 2.5) if smoke else Vector2(0.68, 0.91)
-		quad.material = screen_smoke_material if smoke else smoke_material
+		quad.material = screen_smoke_material if smoke else flame_material
 		cloud.mesh = quad
 		var gradient := Gradient.new()
 		gradient.offsets = PackedFloat32Array([0.0, 0.19, 0.66, 1.0])
@@ -2406,16 +2077,14 @@ func sync_zones(zones: Dictionary) -> void:
 			grenade.hide()
 			grenade.queue_free()
 			grenade_models.erase(id)
-		if smoke:
-			cloud.create_tween().tween_property(cloud, "emission_box_extents", Vector3(1.52, 0.43, 1.52), 0.65)
-		else:
+		if not smoke:
 			var light := OmniLight3D.new()
 			light.light_color = Color("#ff8b23")
 			light.light_energy = 1.8
 			light.omni_range = 5
 			light.position.y = 0.7
 			cloud.add_child(light)
-			sparks(zone[0], Vector3.UP, 32, 0.48, Color("#ffb53d"), 5.3)
+			sparks(emission[0], Vector3.UP, 32, 0.48, Color("#ffb53d"), 5.3)
 		positional_sound(2 if smoke else 3, zone[0], -18)
 	for id: int in zone_models.keys():
 		if not zones.has(id):
@@ -2424,22 +2093,45 @@ func sync_zones(zones: Dictionary) -> void:
 			effects.append([cloud, cloud.lifetime])
 			zone_models.erase(id)
 
-func show_blast(at: Vector3) -> void:
+func show_blast(at: Vector3, weapon := Equipment.FRAG, normal := Vector3.ZERO) -> void:
 	positional_sound(3, at, -7.0)
-	sparks(at, Vector3.UP, 26, 0.56, Color("#ffa257"), 12.0)
-	sparks(at, Vector3.UP, 17, 0.78, Color("#665c50"), 3.5)
+	var direction := normal.normalized() if normal.length_squared()>0.01 else Vector3.UP
+	var radius := Fields.RPG_RADIUS if weapon == Equipment.LAUNCHER else Fields.FRAG_RADIUS
+	sparks(at, direction, 32, 0.56, Color("#ffa257"), 12.0)
+	sparks(at, direction, 17, 0.78, Color("#665c50"), 3.5)
 	smoke_cloud(at)
-	var ring := MeshInstance3D.new()
-	var geometry := TorusMesh.new()
-	geometry.inner_radius = 0.91
-	geometry.outer_radius = 1.0
-	ring.mesh = geometry
-	ring.position = at + Vector3.UP * 0.05
-	ring.material_override = material(Color("#ffc580"))
-	ring.material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	add_child(ring)
-	blasts.append([ring, 0.0])
+	var flash := OmniLight3D.new()
+	flash.position = at
+	flash.light_color = Color("#ffad55")
+	flash.omni_range = radius
+	flash.light_energy = 4.0
+	add_child(flash)
+	flash.create_tween().tween_property(flash,"light_energy",0.0,0.20).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	effects.append([flash,0.25])
+	var shell := SphereMesh.new()
+	shell.radial_segments = 20
+	shell.rings = 10
+	shell.radius = 1.0
+	shell.height = 2.0
+	var arrays := shell.surface_get_arrays(0)
+	var colors := PackedColorArray()
+	for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+		var limit := Arena.world_hit(at,at+vertex*radius)
+		colors.append(Color(limit.distance_to(at)/radius,0,0))
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var shape := ArrayMesh.new()
+	shape.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var wave := MeshInstance3D.new()
+	wave.mesh = shape
+	wave.position = at
+	wave.extra_cull_margin = radius
+	wave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pressure := ShaderMaterial.new()
+	pressure.shader = preload("res://src/client/effects/pressure.gdshader")
+	pressure.set_shader_parameter("radius",radius)
+	wave.material_override = pressure
+	add_child(wave)
+	blasts.append([wave, 0.0])
 	var distance := camera.position.distance_to(at)
 	if distance < 8:
 		recoil = maxf(recoil, (1.0 - distance / 8.0) * 0.17)
@@ -2473,6 +2165,8 @@ func make_smoke_material() -> void:
 		Color(0.63, 0.60, 0.56, 0.50), Color(0.60, 0.57, 0.52, 0.0)]))
 	configure_smoke_material(screen_smoke_material, PackedColorArray([
 		Color(1.0, 1.0, 1.0, 0.65), Color(1.0, 1.0, 1.0, 0.36), Color(1.0, 1.0, 1.0, 0.0)]))
+	flame_material.shader = preload("res://src/client/effects/flames.gdshader")
+	smoke_material.billboard_keep_scale = true
 	# Inactive CPU particles have zero scale. Preserve it when constructing the billboard.
 	screen_smoke_material.billboard_keep_scale = true
 
@@ -2599,7 +2293,7 @@ func create_projectile(id: int, from: Vector3, velocity: Vector3, weapon: int, a
 		projectiles[id] = [body, velocity, 0.38 - age, weapon, null, age]
 		return
 	if weapon == Equipment.LAUNCHER:
-		Armory.rocket_head(self, body)
+		body.add_child(preload("res://src/shared/scenes/weapons/rocket.tscn").instantiate())
 		cylinder(body, Vector3(0, 0, 0.27), 0.032, 0.35, Color("#4b5042")).rotation.x = PI * 0.5
 		for side in [-1, 1]:
 			box(body, Vector3(0.07 * side, 0, 0.39), Vector3(0.13, 0.018, 0.20), Color("#5b5e4d"))
@@ -2768,6 +2462,7 @@ func sparks(at: Vector3, direction: Vector3, count: int, lifetime: float, color:
 	particles.lifetime = lifetime
 	particles.explosiveness = 1.0
 	particles.direction = direction
+	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	particles.spread = 47.0
 	particles.gravity = Vector3(0, -9.0, 0)
 	particles.initial_velocity_min = speed * 0.35
@@ -2775,11 +2470,12 @@ func sparks(at: Vector3, direction: Vector3, count: int, lifetime: float, color:
 	particles.scale_amount_min = 0.7
 	particles.scale_amount_max = 2.4
 	var shape := SphereMesh.new()
-	shape.radius = radius if radius > 0.0 else (0.045 if lifetime < 0.4 else 0.19)
+	shape.radius = radius if radius > 0.0 else (0.014 if lifetime < 0.4 else 0.028)
 	shape.height = shape.radius * 2.0
 	shape.radial_segments = 7
 	shape.rings = 3
 	shape.material = material(color)
+	shape.material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	particles.mesh = shape
 	add_child(particles)
 	particles.emitting = true
