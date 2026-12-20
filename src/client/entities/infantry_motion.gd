@@ -44,14 +44,15 @@ func update(rig: Node3D, actor: Dictionary, delta: float, detailed: bool = true)
 		-run * 0.08 + crouch * 0.11)
 	p = p.lerp(Vector3(0, 0.35, 0.79), prone)
 	rig.position = rig.position.lerp(p, smoothing)
-	rig.rotation.x = lerpf(rig.rotation.x,
-		lerpf(crouch * 0.19 + run * 0.18 + load * 0.23 + clampf(-vertical * 0.026, -0.16, 0.14) * air,
-			-PI * 0.5, prone), smoothing)
-	rig.rotation.y = lerpf(rig.rotation.y, 0.0, smoothing)
-	rig.rotation.z = lerpf(rig.rotation.z, -actor.lean * 0.21 + stride * 0.048, smoothing)
-	rig.scale = rig.scale.lerp(Vector3.ONE, smoothing)
 	air_time = 0.0 if on_ground else air_time + delta
 	var falling: bool = not on_ground and vertical < -4.5 and not actor.air_tuck and prone < 0.4
+	var fall_pitch := sin(air_time * 4.4) * 0.085 if falling else 0.0
+	var fall_roll := sin(air_time * 6.0) * 0.075 if falling else 0.0
+	var pitch := crouch * 0.19 + run * 0.18 + load * 0.23 + clampf(-vertical * 0.026, -0.16, 0.14) * air
+	var roll: float = -actor.lean * 0.21 + stride * 0.048 + fall_roll
+	var target_rotation := Vector3(lerpf(pitch + fall_pitch, -PI * 0.5, prone), 0.0, roll)
+	rig.rotation = rig.rotation.lerp(target_rotation, smoothing)
+	rig.scale = rig.scale.lerp(Vector3.ONE, smoothing)
 	if falling or (on_ground and not detailed and moving>0.6 and prone<0.2):
 		var player := rig.get_node("../AnimationPlayer") as AnimationPlayer
 		var clip := "fall" if falling else ("crouch" if crouch>0.5 else ("run" if run>0.5 else "walk"))
@@ -59,9 +60,6 @@ func update(rig: Node3D, actor: Dictionary, delta: float, detailed: bool = true)
 		if player.assigned_animation != clip:
 			player.play(clip)
 		player.seek(fposmod(air_time if falling else phase*player.current_animation_length,player.current_animation_length),true)
-		if falling:
-			rig.rotation.z += sin(air_time*6.0)*0.10
-			rig.rotation.x += sin(air_time*4.4)*0.085
 		for foot in feet:
 			foot.clear()
 		return landing or old_step!=floori(phase*2.0)

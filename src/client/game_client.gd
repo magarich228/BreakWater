@@ -1,5 +1,6 @@
 extends "res://src/shared/net_endpoint.gd"
 
+const Preferences = preload("res://src/client/ui/preferences.gd")
 const Arena = preload("res://src/shared/arena.gd")
 const Rules = preload("res://src/shared/match_rules.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
@@ -496,26 +497,33 @@ func reset_match() -> void:
 		view.leave_room()
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
-		var fullscreen := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if fullscreen else DisplayServer.WINDOW_MODE_FULLSCREEN)
+	if view.settings_panel.visible:
+		if view.settings_panel.handle_event(event):
+			get_viewport().set_input_as_handled()
 		return
-	if (not room_code.is_empty() and event is InputEventKey and event.pressed and not event.echo
-			and (event.physical_keycode == KEY_M or (view.tactical_open and event.keycode == KEY_ESCAPE))):
+	if event.is_pressed() and not event.is_echo() and Preferences.event_for(event,"fullscreen"):
+		Preferences.values.fullscreen = not Preferences.values.fullscreen
+		Preferences.save()
+		view.apply_preferences()
+		get_viewport().set_input_as_handled()
+		return
+	if room_code.is_empty():
+		return
+	if event.is_pressed() and not event.is_echo() and not view.pause_panel.visible \
+			and (Preferences.event_for(event,"map") or (view.tactical_open and Preferences.event_for(event,"pause"))):
 		view.toggle_tactical(not view.tactical_open)
 		get_viewport().set_input_as_handled()
 		return
-	if (not room_code.is_empty() and event is InputEventKey
-			and event.physical_keycode == KEY_TAB):
-		view.scoreboard.visible = event.pressed
-		if event.pressed and not frames.is_empty():
+	if Preferences.event_for(event,"scores") and not view.pause_panel.visible:
+		view.scoreboard.visible = event.is_pressed()
+		if event.is_pressed() and not frames.is_empty():
 			view.update_scoreboard(frames.back().actors, multiplayer.get_unique_id())
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if room_code.is_empty() or local.is_empty():
+	if room_code.is_empty() or local.is_empty() or view.settings_panel.visible:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+	if event.is_pressed() and not event.is_echo() and Preferences.event_for(event,"pause"):
 		view.toggle_pause()
 		return
 	if local.hp <= 0:
@@ -524,18 +532,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
-	if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	if (event.is_pressed() and not event.is_echo() and Preferences.event_for(event,"fire")
 			and local.weapon == Equipment.DUAL and not block_fire_until_release):
 		dual_click_until = command_id + 3 + int(local.raise_ticks)
 	if event is InputEventMouseMotion:
 		last_look_ms = Time.get_ticks_msec()
-		var sensitivity := ADS_SENSITIVITY if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else LOOK_SENSITIVITY
-		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and local.weapon in Equipment.SNIPERS:
+		var sensitivity := ADS_SENSITIVITY if Preferences.pressed("aim") else LOOK_SENSITIVITY
+		if Preferences.pressed("aim") and local.weapon in Equipment.SNIPERS:
 			sensitivity = 0.00088 if local.weapon == Equipment.AWP else 0.00121
-		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and local.weapon == Equipment.VSS:
+		elif Preferences.pressed("aim") and local.weapon == Equipment.VSS:
 			sensitivity = 0.00175
+		sensitivity *= float(Preferences.values.sensitivity)
+		if Preferences.pressed("aim"):
+			sensitivity *= float(Preferences.values.ads)
+		var vertical_sign := -1.0 if Preferences.values.invert_y else 1.0
 		yaw = wrapf(yaw - event.screen_relative.x * sensitivity, -PI, PI)
-		pitch = clampf(pitch - event.screen_relative.y * sensitivity, -1.45, 1.45)
+		pitch = clampf(pitch - event.screen_relative.y * sensitivity * vertical_sign, -1.45, 1.45)
 		if local.ladder != 0:
 			yaw = clampf(yaw, -0.92, 0.92)
 			pitch = clampf(pitch, -1.05, 0.95)
@@ -543,30 +555,34 @@ func _unhandled_input(event: InputEvent) -> void:
 			var look := Arena.clamp_gun_look(-local.mount - 1, yaw, pitch)
 			yaw = look.x
 			pitch = look.y
-	elif event is InputEventKey and event.pressed and not event.echo:
-		match event.physical_keycode:
-			KEY_1: weapon_slot = 0
-			KEY_2: weapon_slot = 1
-			KEY_3: weapon_slot = 2
-			KEY_4: weapon_slot = 3
-			KEY_Z: prone = not prone
-			KEY_CTRL, KEY_C: prone = false
-			KEY_SPACE: jump_pressed = true
-			KEY_G: grenade_pressed = true
-			KEY_B:
-				if supports_fire_mode and local.weapon == Equipment.VSS:
-					vss_auto_selected = not vss_auto_selected
-					local.vss_auto = vss_auto_selected
-					view.update_weapon_label(local)
-				elif supports_fire_mode and local.weapon == Equipment.GLOCK:
-					glock_burst_selected = not glock_burst_selected
-					local.glock_burst = glock_burst_selected
-					view.update_weapon_label(local)
-				elif local.weapon == Equipment.REVOLVER:
-					fan = not fan
-					local.fan = fan
-					view.update_weapon_label(local)
-			KEY_F: interact_request.rpc_id(1, generation, Vector2(yaw, pitch))
+	elif event.is_pressed() and not event.is_echo():
+		for index in 4:
+			if Preferences.event_for(event,["primary","sidearm","utility","special"][index]):
+				weapon_slot = index
+				return
+		if Preferences.event_for(event,"prone"):
+			prone = not prone
+		elif Preferences.event_for(event,"crouch") or Preferences.event_for(event,"crouch_alt"):
+			prone = false
+		elif Preferences.event_for(event,"jump"):
+			jump_pressed = true
+		elif Preferences.event_for(event,"throw"):
+			grenade_pressed = true
+		elif Preferences.event_for(event,"fire_mode"):
+			if supports_fire_mode and local.weapon == Equipment.VSS:
+				vss_auto_selected = not vss_auto_selected
+				local.vss_auto = vss_auto_selected
+				view.update_weapon_label(local)
+			elif supports_fire_mode and local.weapon == Equipment.GLOCK:
+				glock_burst_selected = not glock_burst_selected
+				local.glock_burst = glock_burst_selected
+				view.update_weapon_label(local)
+			elif local.weapon == Equipment.REVOLVER:
+				fan = not fan
+				local.fan = fan
+				view.update_weapon_label(local)
+		elif Preferences.event_for(event,"use"):
+			interact_request.rpc_id(1, generation, Vector2(yaw, pitch))
 
 func request_deploy() -> void:
 	if not connected or room_code.is_empty() or local.is_empty() or local.hp > 0 or finished:
@@ -582,14 +598,16 @@ func predict() -> void:
 	if (slot_mask & (1 << weapon_slot)) == 0:
 		weapon_slot = 0 if slot_mask & 1 else 1
 	var keys: int = [0, Arena.SIDEARM, Arena.LAUNCHER | Arena.SIDEARM, Arena.LAUNCHER][weapon_slot]
-	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if not Preferences.pressed("fire"):
 		block_fire_until_release = false
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and local.hp > 0:
-		var codes := [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SHIFT, KEY_CTRL, KEY_NONE, KEY_NONE, KEY_NONE, KEY_R]
-		for index in range(codes.size()):
-			if codes[index] != KEY_NONE and Input.is_physical_key_pressed(codes[index]):
+		var movement := ["forward","back","left","right","sprint","crouch"]
+		for index in movement.size():
+			if Preferences.pressed(movement[index]):
 				keys |= 1 << index
-		if Input.is_physical_key_pressed(KEY_C):
+		if Preferences.pressed("reload"):
+			keys |= Arena.RELOAD
+		if Preferences.pressed("crouch_alt"):
 			keys |= Arena.CROUCH
 		if keys & Arena.CROUCH:
 			prone = false
@@ -603,15 +621,15 @@ func predict() -> void:
 			if command_id + 1 <= dual_click_until and command_id + 1 >= next_feedback and not trigger_held and local.raise_ticks <= 1:
 				keys |= Arena.FIRE
 				dual_click_until = -1
-		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not block_fire_until_release:
+		elif Preferences.pressed("fire") and not block_fire_until_release:
 			keys |= Arena.FIRE
-		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		if Preferences.pressed("aim"):
 			keys |= Arena.AIM
-		if Input.is_physical_key_pressed(KEY_Q):
+		if Preferences.pressed("lean_left"):
 			keys |= Arena.LEAN_LEFT
-		if Input.is_physical_key_pressed(KEY_E):
+		if Preferences.pressed("lean_right"):
 			keys |= Arena.LEAN_RIGHT
-		if jump_pressed or (local.mount > 0 and Input.is_physical_key_pressed(KEY_SPACE)):
+		if jump_pressed or (local.mount > 0 and Preferences.pressed("jump")):
 			keys |= Arena.JUMP
 		if grenade_pressed:
 			keys |= Arena.GRENADE
@@ -704,7 +722,7 @@ func _process(delta: float) -> void:
 					view.set_ping(roundi(server.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)))
 	if frames.is_empty():
 		return
-	if view.scoreboard.visible and not Input.is_physical_key_pressed(KEY_TAB):
+	if view.scoreboard.visible and not Preferences.pressed("scores"):
 		view.scoreboard.hide()
 	Arena.select_map(map_id)
 	var newest: Dictionary = frames.back()

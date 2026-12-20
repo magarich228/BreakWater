@@ -1,4 +1,6 @@
 extends "res://src/shared/entities/body_physics.gd"
+const Preferences = preload("res://src/client/ui/preferences.gd")
+const SettingsPanel = preload("res://src/client/ui/settings_panel.gd")
 const Rules = preload("res://src/shared/match_rules.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const ForestSite = preload("res://src/client/maps/forest_site.gd")
@@ -92,6 +94,11 @@ var smoke_material := StandardMaterial3D.new()
 var flame_material := ShaderMaterial.new()
 var screen_smoke_material := StandardMaterial3D.new()
 var muzzle_flare: ArrayMesh
+var remote_gun_audio: Array[AudioStreamPlayer3D] = []
+var impact_meshes: Dictionary = {}
+var spark_meshes: Dictionary = {}
+var bullet_marks: Array[MeshInstance3D] = []
+var impact_material: StandardMaterial3D
 var pellet_mesh := CapsuleMesh.new()
 var tracer_mesh := CapsuleMesh.new()
 var tracer_tail := CylinderMesh.new()
@@ -132,6 +139,8 @@ var damage_heading := 0.0
 var hurt_time := 0.0
 var hit_left := 0.0
 var menu := PanelContainer.new()
+var settings_panel := SettingsPanel.new()
+var radio_bus: StringName
 var pause_panel := PanelContainer.new()
 var hud := Control.new()
 var status := Label.new()
@@ -172,6 +181,7 @@ var feed_entries: Array = []
 var death_caption := Label.new()
 
 func _ready() -> void:
+	Preferences.load_settings()
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	world_audio_bus = StringName("BreakwaterWorld%d" % get_instance_id())
 	var bus := AudioServer.bus_count
@@ -187,9 +197,13 @@ func _ready() -> void:
 	var limiter := AudioEffectHardLimiter.new()
 	limiter.ceiling_db = -3.0
 	AudioServer.add_bus_effect(reports, limiter)
+	radio_bus = StringName("BreakwaterRadio%d" % get_instance_id())
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(AudioServer.bus_count - 1, radio_bus)
 	make_world()
 	add_child(blood)
 	make_interface()
+	apply_preferences()
 	flash_overlay.color = Color(1.0, 0.99, 0.93, 0.0)
 	flash_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var flash_canvas := CanvasLayer.new()
@@ -254,11 +268,15 @@ func _ready() -> void:
 		elif FileAccess.file_exists(path):
 			stream = AudioStreamWAV.load_from_file(path)
 		voice_tracks.append(stream)
+	voice_player.bus = radio_bus
 	voice_player.volume_db = -4
 	add_child(voice_player)
 	voice_player.finished.connect(play_announcement)
 
 func _exit_tree() -> void:
+	var radio := AudioServer.get_bus_index(radio_bus)
+	if radio > 0:
+		AudioServer.remove_bus(radio)
 	var reports := AudioServer.get_bus_index(report_bus)
 	if reports > 0:
 		AudioServer.remove_bus(reports)
@@ -452,22 +470,59 @@ func make_interface() -> void:
 	set_ping()
 
 	root.add_child(menu)
-	menu.position = Vector2(44, 38)
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 26)
-	menu.add_child(columns)
-	var lobby := VBoxContainer.new()
-	lobby.custom_minimum_size.x = 380
-	lobby.add_theme_constant_override("separation", 6)
-	columns.add_child(lobby)
+	menu.anchor_left = 0.16
+	menu.anchor_right = 0.84
+	menu.anchor_top = 0.08
+	menu.anchor_bottom = 0.92
+	var frame := VBoxContainer.new()
+	frame.add_theme_constant_override("separation",10)
+	menu.add_child(frame)
+	var header := HBoxContainer.new()
+	frame.add_child(header)
+	var title := label("BREAKWATER")
+	title.add_theme_font_size_override("font_size", 32)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	header.add_child(make_settings_button())
+	var tabs := TabContainer.new()
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	frame.add_child(tabs)
+	var browser := MarginContainer.new()
+	browser.name = "Комнаты"
+	for side in ["top","bottom","left","right"]:
+		browser.add_theme_constant_override("margin_"+side,12)
+	tabs.add_child(browser)
 	var directory := VBoxContainer.new()
-	directory.custom_minimum_size.x = 390
-	directory.add_theme_constant_override("separation", 8)
-	columns.add_child(directory)
+	browser.add_child(directory)
+	var lobby := settings_panel.page(tabs, "Создать комнату")
+	var server_row := HBoxContainer.new()
+	directory.add_child(label("Сервер"))
+	directory.add_child(server_row)
+	address.text = DEFAULT_SERVER_HOST
+	address.placeholder_text = "IP или имя сервера"
+	address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	server_row.add_child(address)
+	port.min_value = 1024
+	port.max_value = 65535
+	port.value = DEFAULT_SERVER_PORT
+	port.custom_minimum_size.x = 95
+	server_row.add_child(port)
+	connect_button.text = "Подключиться"
+	server_row.add_child(connect_button)
+	style_primary(connect_button)
+	connect_button.pressed.connect(connect_clicked)
+	address.text_submitted.connect(func(_value: String):
+		if not connect_button.disabled:
+			connect_clicked())
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.add_theme_font_size_override("font_size",16)
+	frame.add_child(status)
+	directory.add_child(HSeparator.new())
 	directory.add_child(label("Доступные комнаты"))
 	directory.add_child(room_list_status)
-	room_list_status.text = "Подключитесь к серверу"
-	room_list.custom_minimum_size.y = 270
+	room_list_status.text = "Список появится после подключения"
+	room_list.custom_minimum_size.y = 72
+	room_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	room_list.item_activated.connect(func(index: int) -> void: join_room(str(room_list.get_item_metadata(index))))
 	room_list.item_selected.connect(func(index: int) -> void: code.text = str(room_list.get_item_metadata(index)))
 	directory.add_child(room_list)
@@ -476,27 +531,8 @@ func make_interface() -> void:
 	refresh.pressed.connect(func() -> void:
 		if get_parent().connected:
 			get_parent().directory_request.rpc_id(1))
-	directory.add_child(refresh)
-	var title := Label.new()
-	title.text = "BREAKWATER"
-	title.add_theme_font_size_override("font_size", 41)
-	lobby.add_child(title)
-	lobby.add_child(label("Сервер"))
-	address.text = DEFAULT_SERVER_HOST
-	address.placeholder_text = "IP или имя сервера"
-	lobby.add_child(address)
-	port.min_value = 1024
-	port.max_value = 65535
-	port.value = DEFAULT_SERVER_PORT
-	lobby.add_child(port)
-	connect_button.text = "Подключиться"
-	lobby.add_child(connect_button)
-	connect_button.pressed.connect(connect_clicked)
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.add_theme_font_size_override("font_size", 16)
-	status.custom_minimum_size.y = 42
-	lobby.add_child(status)
-	lobby.add_child(HSeparator.new())
+	var join_row := HBoxContainer.new()
+	directory.add_child(join_row)
 	var settings := GridContainer.new()
 	settings.columns = 2
 	settings.add_theme_constant_override("h_separation", 12)
@@ -536,15 +572,18 @@ func make_interface() -> void:
 		slot_grid.add_child(check)
 	create_button.text = "Создать комнату"
 	lobby.add_child(create_button)
+	style_primary(create_button)
 	create_button.pressed.connect(create_room)
 	code.placeholder_text = "Код комнаты"
 	code.max_length = 5
-	lobby.add_child(code)
+	code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_row.add_child(code)
 	join_button.text = "Войти по коду"
-	lobby.add_child(join_button)
+	join_row.add_child(join_button)
+	join_row.add_child(refresh)
 	join_button.pressed.connect(func() -> void: join_room(code.text))
 	set_status("Подключитесь к выделенному серверу", false)
-	directory.add_child(make_quit_button())
+	frame.add_child(make_quit_button())
 
 	root.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -655,19 +694,13 @@ void fragment() {
 
 	root.add_child(pause_panel)
 	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	pause_panel.offset_left = -231
-	pause_panel.offset_top = -95
+	pause_panel.offset_left = -165
+	pause_panel.offset_right = 165
+	pause_panel.offset_top = -110
 	var pause_items := VBoxContainer.new()
 	pause_panel.add_child(pause_items)
-	pause_items.add_child(label("WASD — движение · Shift — бег · Ctrl — присесть"))
-	pause_items.add_child(label("Q / E — наклон · Z — лечь или встать · Space — прыжок"))
-	pause_items.add_child(label("Ctrl / C лёжа — перейти в приседание"))
-	pause_items.add_child(label("ЛКМ — огонь · ПКМ — прицел · R — перезарядка"))
-	pause_items.add_child(label("1 / 2 / 3 / 4 — оружие"))
-	pause_items.add_child(label("ЛКМ с дрелью — ремонт техники"))
-	pause_items.add_child(label("G — быстрый бросок  ·  Отпустить ЛКМ / обе / ПКМ — далеко / средне / близко"))
-	pause_items.add_child(label("F11 — полноэкранный / оконный режим"))
-	pause_items.add_child(label("M — карта"))
+	pause_items.add_child(label("Меню матча"))
+	pause_items.add_child(make_settings_button())
 	var resume := Button.new()
 	resume.text = "Вернуться в матч"
 	pause_items.add_child(resume)
@@ -706,6 +739,10 @@ void fragment() {
 	hud.hide()
 	pause_panel.hide()
 	make_scoreboard()
+	root.add_child(settings_panel)
+	settings_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_panel.changed.connect(apply_preferences)
+	settings_panel.closed.connect(restore_pointer)
 
 func make_scoreboard() -> void:
 	hud.add_child(scoreboard)
@@ -825,7 +862,7 @@ func show_rooms(listings: Array) -> void:
 		room_list.set_item_tooltip(index, "%s · %d игроков · %d ботов" % [Rules.NAMES[mode], entry[1], entry[2]])
 		room_list.set_item_metadata(index, entry[0])
 	var status_text := "Открытых комнат пока нет" if room_list.item_count == 0 else "Двойной щелчок для входа"
-	room_list_status.text = status_text if get_parent().connected else "Подключитесь к серверу"
+	room_list_status.text = status_text if get_parent().connected else "Список появится после подключения"
 
 func join_room(token: String) -> void:
 	if get_parent().connected:
@@ -965,6 +1002,9 @@ func leave_room() -> void:
 	for item: Array in effects:
 		item[0].queue_free()
 	effects.clear()
+	bullet_marks.clear()
+	for voice in remote_gun_audio:
+		voice.stop()
 	for shell: Array in shells:
 		shell[0].queue_free()
 	shells.clear()
@@ -1021,6 +1061,44 @@ func leave_room() -> void:
 	death_caption.hide()
 	damage_material.set_shader_parameter("intensity", 0.0)
 	overview()
+
+func style_primary(button: Button) -> void:
+	for pair in [["normal","#216468"],["hover","#2c797b"],["pressed","#184c51"],["disabled","#273c41"]]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(pair[1])
+		style.set_corner_radius_all(4)
+		style.content_margin_top = 6
+		style.content_margin_bottom = 6
+		style.content_margin_left = 12
+		style.content_margin_right = 12
+		button.add_theme_stylebox_override(pair[0],style)
+
+func make_settings_button() -> Button:
+	var button := Button.new()
+	button.text = "Настройки"
+	button.pressed.connect(func():
+		settings_panel.refresh()
+		settings_panel.show()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
+	return button
+
+func restore_pointer() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu.visible or pause_panel.visible or awaiting_deploy else Input.MOUSE_MODE_CAPTURED
+
+func apply_preferences() -> void:
+	for entry in [[&"Master","master"],[world_audio_bus,"effects"],[radio_bus,"radio"]]:
+		var bus := AudioServer.get_bus_index(entry[0])
+		if bus >= 0:
+			var volume: float = Preferences.values[entry[1]] / 100.0
+			AudioServer.set_bus_mute(bus,volume <= 0.0)
+			AudioServer.set_bus_volume_db(bus,linear_to_db(maxf(volume,0.001)))
+	sun.shadow_enabled = Preferences.values.shadows
+	fps_label.visible = Preferences.values.fps
+	Engine.max_fps = int(Preferences.values.fps_limit)
+	if DisplayServer.get_name() != "headless":
+		var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if Preferences.values.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+		if DisplayServer.window_get_mode() != mode:
+			DisplayServer.window_set_mode(mode)
 
 func make_quit_button() -> Button:
 	var button := Button.new()
@@ -1082,7 +1160,7 @@ func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: i
 		if not ready_menu and tactical_open:
 			toggle_tactical(false)
 		deploy_panel.visible = ready_menu and actor.waiting and not pause_panel.visible
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if ready_menu or pause_panel.visible else Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if ready_menu or pause_panel.visible or settings_panel.visible else Input.MOUSE_MODE_CAPTURED
 	if ready_menu:
 		spawn_now_button.disabled = actor.respawn_left > 0
 		sync_spawn_selection()
@@ -1100,7 +1178,7 @@ func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: i
 	elif actor.hp <= 0:
 		var prompt := "ЛКМ — высадиться"
 		if Rules.uses_flags(match_mode):
-			prompt = "Выберите точку или нажмите «Высадиться»" if tactical_open else "ЛКМ — высадиться · M — выбор точки"
+			prompt = "Выберите точку или нажмите «Высадиться»" if tactical_open else "ЛКМ — высадиться · %s — выбор точки" % Preferences.binding_text("map")
 		middle.text = prompt if actor.respawn_left == 0 else "Высадка через %.1f с" % (actor.respawn_left / 60.0)
 	elif actor.down > 0:
 		middle.text = "Оглушён" if actor.quiet_ticks >= Arena.SETTLE_START else "Сбит с ног"
@@ -1120,14 +1198,14 @@ func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: i
 func update_weapon_label(actor: Dictionary) -> void:
 	var name_text: String = Equipment.NAMES[actor.weapon]
 	if actor.weapon == Equipment.VSS and get_parent().supports_fire_mode:
-		name_text += " · %s [B]" % ("Авто" if actor.vss_auto else "Одиночный")
+		name_text += " · %s [%s]" % ["Авто" if actor.vss_auto else "Одиночный",Preferences.binding_text("fire_mode")]
 	elif actor.weapon == Equipment.GLOCK and get_parent().supports_fire_mode:
-		name_text += " · %s [B]" % ("Очередь по 3" if actor.glock_burst else "Одиночный")
+		name_text += " · %s [%s]" % ["Очередь по 3" if actor.glock_burst else "Одиночный",Preferences.binding_text("fire_mode")]
 	elif actor.weapon == Equipment.REVOLVER:
-		name_text += " · %s [B]" % ("Быстрый" if actor.get("fan",false) else "Удерживай ЛКМ")
+		name_text += " · %s [%s]" % ["Быстрый" if actor.get("fan",false) else "Удерживай " + Preferences.binding_text("fire"),Preferences.binding_text("fire_mode")]
 	var ammo_text := str(actor.ammo) if actor.weapon in Equipment.THROWN else "%d / %d" % [actor.ammo, actor.reserve]
 	if actor.weapon == Equipment.DRILL:
-		ammo_text = "ЛКМ — ремонт"
+		ammo_text = "%s — ремонт" % Preferences.binding_text("fire")
 	if actor.reload:
 		ammo_text = "перезарядка"
 	weapon_label.text = "%s\n%s   ·   Гранаты %d" % [name_text, ammo_text, actor.grenades_left]
@@ -1204,15 +1282,15 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 	repair_bar.hide()
 	if local.hp > 0 and map_id != 0:
 		if local.ladder != 0:
-			interaction_hint.text = "W / S — вверх / вниз  ·  Space — спрыгнуть"
+			interaction_hint.text = "%s / %s — вверх / вниз  ·  %s — спрыгнуть" % [Preferences.binding_text("forward"),Preferences.binding_text("back"),Preferences.binding_text("jump")]
 		elif local.mount > 0:
 			var quad: Dictionary = visible_quads.get(local.mount, {})
 			var health := roundi(float(quad.get("hp", 0)) * 100.0 / 280.0)
-			interaction_hint.text = "Квадроцикл %d%%  ·  F — выйти" % health
+			interaction_hint.text = "Квадроцикл %d%%  ·  %s — выйти" % [health,Preferences.binding_text("use")]
 			if driving:
-				interaction_hint.text += "  ·  Space — тормоз"
+				interaction_hint.text += "  ·  %s — тормоз" % Preferences.binding_text("jump")
 		elif local.mount < 0:
-			interaction_hint.text = "F — покинуть пулемёт"
+			interaction_hint.text = "%s — покинуть пулемёт" % Preferences.binding_text("use")
 		else:
 			if Arena.ladder_at(p, true) > 0:
 				interaction_hint.text = "Спиной к краю  ·  S — спуститься"
@@ -1224,7 +1302,7 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 					break
 			for gun: Vector3 in Arena.gun_mounts():
 				if p.distance_squared_to(gun) < 9:
-					interaction_hint.text = "F — занять пулемёт"
+					interaction_hint.text = "%s — занять пулемёт" % Preferences.binding_text("use")
 					break
 	if weapon_ready and local.weapon == Equipment.DRILL:
 		show_repair_progress(local, yaw, pitch)
@@ -1265,6 +1343,9 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 			for i in actor.bones.size():
 				pose.bones.append(before.bones[i].interpolate_with(actor.bones[i],blend))
 		pose.pitch = lerpf(before.pitch, actor.pitch, blend)
+		pose.lean = lerpf(before.lean, actor.lean, blend)
+		pose.p = before.p.lerp(actor.p, blend)
+		pose.v = lerpf(before.v, actor.v, blend)
 		if actor.recover > 0 or before.recover > 0 and actor.down == 0:
 			var start: float = before.recover if before.down == 0 else Arena.GET_UP_TICKS
 			pose.recover = lerpf(start, actor.recover, blend)
@@ -1378,7 +1459,7 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 	jump_pose = lerpf(jump_pose, in_air, 1.0 - exp(-delta * 11.0))
 	previous_grounded = grounded
 	previous_vertical = actor.v
-	var aiming: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not pause_panel.visible \
+	var aiming: bool = Preferences.pressed("aim") and not pause_panel.visible and not settings_panel.visible \
 		and weapon_ready and use_weapon and not throwing and actor.weapon not in Equipment.TOOLS \
 		and actor.mount >= 0 and not actor.reload and sprint_pose < 0.18
 	if actor.weapon in Equipment.SNIPERS and cycle < 1.0:
@@ -1387,7 +1468,7 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 	scope.visible = aiming and aim_weight > 0.70 and actor.weapon in Equipment.SCOPED
 	var aimed_fov := 23.0 if actor.weapon == Equipment.AWP else (43.0 if actor.weapon == Equipment.VSS else (32.0 if scope.visible else 62.0))
 	var travel_fov: float = actor.planar.length() * 0.34 if actor.mount > 0 and actor.seat == 0 else sprint_pose * 4.0
-	camera.fov = lerpf(camera.fov, aimed_fov if aiming else 79.0 + travel_fov, 1.0 - exp(-delta * 14.0))
+	camera.fov = lerpf(camera.fov, aimed_fov if aiming else float(Preferences.values.fov) + travel_fov, 1.0 - exp(-delta * 14.0))
 	var step_before := floori(step_phase / PI)
 	if grounded and weapon_ready:
 		step_phase += delta * speed * lerpf(1.95, 1.76, sprint_pose)
@@ -1716,7 +1797,12 @@ func make_carried_template(slot: int) -> Node3D:
 func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: float, audible: bool) -> void:
 	var rig: Node3D = model.get_node("Rig")
 	var motion: RefCounted = model.get_meta("motion")
-	var contact: bool = motion.update(rig, actor, delta, not audible or camera.position.distance_squared_to(model.position) < 26.0 * 26.0)
+	var near := camera.position.distance_squared_to(model.position) < 23.0 * 23.0
+	if model.get_meta("near_shadow",true) != near:
+		model.set_meta("near_shadow",near)
+		for piece: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+			piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var contact: bool = motion.update(rig, actor, delta, not audible or near)
 	var running: float = motion.run
 	var gait: float = sin(motion.phase * TAU) * motion.moving * (1.0 - motion.air)
 	if contact and audible and model.visible and camera.position.distance_squared_to(model.position) < 625:
@@ -1980,7 +2066,7 @@ func show_repair_progress(actor: Dictionary, yaw: float, pitch: float) -> void:
 	var progress := roundi(float(closest.hp) / VehiclePhysics.MAX_HEALTH * 100.0)
 	repair_bar.value = progress
 	repair_bar.show()
-	interaction_hint.text = "Техника исправна" if progress == 100 else "ЛКМ — ремонт"
+	interaction_hint.text = "Техника исправна" if progress == 100 else "%s — ремонт" % Preferences.binding_text("fire")
 
 func repair_sparks(at: Vector3) -> void:
 	sparks(at, Vector3.UP, 8, 0.18, Color("#ffd599"), 2.45)
@@ -2231,16 +2317,18 @@ func projectile_fired(id: int, shooter: int, own: bool, weapon: int, from: Vecto
 		play_gun(weapon, from, false)
 		if models.has(shooter):
 			models[shooter].set_meta("kick", 1.0)
-		sparks(from + velocity.normalized() * 0.52, velocity.normalized(), 4, 0.09, Color("#ffe8a5"), 3.2)
+		if camera.position.distance_squared_to(from) < 34.0 * 34.0:
+			remote_muzzle(from,velocity.normalized(),weapon)
 	elif weapon in [Equipment.GLOCK, Equipment.USP, Equipment.M4A4]:
 		play_gun(weapon, from, true)
-	var advanced := Arena.world_hit(from, from + velocity * age)
-	if own and camera.to_local(advanced).z >= -0.20:
+	if own and camera.to_local(Arena.world_hit(from, from + velocity * age)).z >= -0.20:
 		return
-	spawn_tracers(id, shooter, command, weapon, from, velocity, age)
+	spawn_tracers(id, shooter, command, weapon, from, velocity, age, not own)
 
-func spawn_tracers(id: int, shooter: int, command: int, weapon: int, from: Vector3, velocity: Vector3, age: float) -> void:
+func spawn_tracers(id: int, shooter: int, command: int, weapon: int, from: Vector3, velocity: Vector3, age: float, remote := false) -> void:
 	var count := Equipment.PELLET_COUNT if weapon in Equipment.SHOTGUNS else 1
+	if remote and count > 1:
+		count = 3 if camera.position.distance_squared_to(from) < 625.0 else 1
 	for index in range(count):
 		var travel := Equipment.pellet_velocity(weapon, velocity, shooter, command, index, id)
 		var state := advance_tracer(from, travel, weapon, age)
@@ -2381,23 +2469,44 @@ func animate_projectiles(delta: float) -> void:
 
 func projectile_impact(id: int, target: int, hit: Vector3, direction: Vector3) -> void:
 	remove_projectile(id * 16)
+	if camera.position.distance_squared_to(hit) > 48.0 * 48.0:
+		return
 	positional_sound(2, hit, -24.0)
 	if target != 0:
 		blood.spray(hit, direction)
 	else:
-		sparks(hit - direction * 0.06, -direction, 5, 0.20, Color("#edc187"), 4.8)
+		if camera.position.distance_squared_to(hit) < 20.0 * 20.0:
+			sparks(hit - direction * 0.06, -direction, 5, 0.20, Color("#edc187"), 4.8)
 		impact_mark(hit, direction, 0.061)
 
 func impact_mark(hit: Vector3, direction: Vector3, radius: float) -> void:
-	var geometry := SphereMesh.new()
-	geometry.radius = radius
-	geometry.height = radius * 0.7
-	geometry.radial_segments = 8
-	geometry.rings = 3
+	if not impact_meshes.has(radius):
+		var geometry := SphereMesh.new()
+		geometry.radius = radius
+		geometry.height = radius * 0.7
+		geometry.radial_segments = 8
+		geometry.rings = 3
+		impact_meshes[radius] = geometry
+	if impact_material == null:
+		impact_material = material(Color("#302e27"))
 	var normal := Arena.surface_normal(hit, direction)
-	var mark := mesh_at(self, hit + normal * 0.012, geometry, Color("#302e27"))
+	var mark := MeshInstance3D.new()
+	mark.mesh = impact_meshes[radius]
+	mark.position = hit + normal * 0.012
+	mark.material_override = impact_material
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mark)
 	mark.quaternion = Quaternion(Vector3.UP, normal)
 	mark.scale.y = 0.3
+	while not bullet_marks.is_empty() and not is_instance_valid(bullet_marks.front()):
+		bullet_marks.pop_front()
+	if bullet_marks.size() >= 48:
+		var oldest: MeshInstance3D = bullet_marks.pop_front()
+		for item: Array in effects:
+			if item[0] == oldest:
+				item[1] = 0.0
+				break
+	bullet_marks.append(mark)
 	effects.append([mark, 3.2])
 
 func show_death(id: int, at: Vector3, direction: Vector3) -> void:
@@ -2469,14 +2578,18 @@ func sparks(at: Vector3, direction: Vector3, count: int, lifetime: float, color:
 	particles.initial_velocity_max = speed
 	particles.scale_amount_min = 0.7
 	particles.scale_amount_max = 2.4
-	var shape := SphereMesh.new()
-	shape.radius = radius if radius > 0.0 else (0.014 if lifetime < 0.4 else 0.028)
-	shape.height = shape.radius * 2.0
-	shape.radial_segments = 7
-	shape.rings = 3
-	shape.material = material(color)
-	shape.material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	particles.mesh = shape
+	var size := radius if radius > 0.0 else (0.014 if lifetime < 0.4 else 0.028)
+	var mesh_key := Vector2i(color.to_rgba32(),roundi(size * 10000))
+	if not spark_meshes.has(mesh_key):
+		var shape := SphereMesh.new()
+		shape.radius = size
+		shape.height = size * 2.0
+		shape.radial_segments = 7
+		shape.rings = 3
+		shape.material = material(color)
+		shape.material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		spark_meshes[mesh_key] = shape
+	particles.mesh = spark_meshes[mesh_key]
 	add_child(particles)
 	particles.emitting = true
 	effects.append([particles, lifetime + 0.10])
@@ -2597,6 +2710,7 @@ func local_fire(weapon: int, command: int, actor: Dictionary, yaw: float, pitch:
 		var pistol := Equipment.slot_for(weapon) == 1
 		var brass := MeshInstance3D.new()
 		brass.mesh = brass_meshes[pistol]
+		brass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		brass.position = muzzle_parent.to_global(Vector3(eject_side * 0.06, 0.04, -0.03))
 		add_child(brass)
 		var eject := camera.global_basis * Vector3(eject_side * 2.4, 2.15, 0.65)
@@ -2642,7 +2756,12 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 	if local_shot:
 		player = AudioStreamPlayer.new()
 	else:
-		var spatial := AudioStreamPlayer3D.new()
+		var limit := 51.0 if weapon in Equipment.SUPPRESSED else 88.0
+		if camera.position.distance_squared_to(at) > limit * limit:
+			return
+		var spatial := gun_voice(at)
+		if spatial == null:
+			return
 		spatial.position = at
 		spatial.unit_size = 9
 		spatial.max_distance = 51 if weapon in Equipment.SUPPRESSED else 88
@@ -2652,7 +2771,7 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 	if recorded and nearby:
 		var takes: Array = service_shots[weapon]
 		var take := randi_range(0, takes.size() - 1)
-		if take == last_take.get(weapon, -1):
+		if takes.size() > 1 and take == last_take.get(weapon, -1):
 			take = (take + randi_range(1, takes.size() - 1)) % takes.size()
 		last_take[weapon] = take
 		player.stream = takes[take]
@@ -2669,9 +2788,40 @@ func play_gun(weapon: int, at: Vector3, local_shot: bool) -> void:
 	player.pitch_scale = randf_range(0.989, 1.011) if recorded else randf_range(0.96, 1.04)
 	if not local_shot:
 		spatial_cues(player, at)
-	add_child(player)
-	player.finished.connect(player.queue_free)
+	if local_shot:
+		add_child(player)
+		player.finished.connect(player.queue_free)
 	player.play()
+
+func gun_voice(at: Vector3) -> AudioStreamPlayer3D:
+	var farthest: AudioStreamPlayer3D
+	var farthest_distance := camera.position.distance_squared_to(at)
+	for voice in remote_gun_audio:
+		if not voice.playing:
+			return voice
+		var distance := camera.position.distance_squared_to(voice.position)
+		if distance > farthest_distance:
+			farthest = voice
+			farthest_distance = distance
+	if remote_gun_audio.size() < 24:
+		var voice := AudioStreamPlayer3D.new()
+		add_child(voice)
+		remote_gun_audio.append(voice)
+		return voice
+	if farthest:
+		farthest.stop()
+	return farthest
+
+func remote_muzzle(from: Vector3, direction: Vector3, weapon: int) -> void:
+	var flare := MeshInstance3D.new()
+	flare.mesh = muzzle_flare
+	flare.material_override = flare_material
+	flare.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flare.position = from + direction * 0.48
+	add_child(flare)
+	flare.look_at(flare.position + direction, Vector3.RIGHT if absf(direction.y)>0.98 else Vector3.UP)
+	flare.scale = Vector3.ONE * (0.18 if weapon in Equipment.SUPPRESSED else 0.44)
+	effects.append([flare, 0.032])
 
 func make_gun_sound(weapon: int) -> AudioStreamWAV:
 	if weapon in Equipment.SUPPRESSED:
@@ -2733,6 +2883,8 @@ func play_local_sound(kind: int, level: float) -> void:
 	audio.play()
 
 func positional_sound(kind: int, at: Vector3, level: float) -> void:
+	if camera.position.distance_squared_to(at) > 55.0 * 55.0:
+		return
 	var audio := AudioStreamPlayer3D.new()
 	audio.position = at
 	audio.stream = sounds[kind]

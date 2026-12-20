@@ -878,7 +878,39 @@ func shoot(id: int, actor: Dictionary, aimed: bool) -> void:
 			p = eye_position, velocity = velocity, visible = index == 0 and not shells, distance = 0.0,
 			expires = tick + lifetime})
 
+const PROJECTILE_CELL_SIZE := 6.0
+
+func projectile_cell(point: Vector3) -> Vector2i:
+	return Vector2i(floori(point.x / PROJECTILE_CELL_SIZE), floori(point.z / PROJECTILE_CELL_SIZE))
+
+func projectile_index() -> Dictionary:
+	var cells := {}
+	for id: int in actors:
+		var actor: Dictionary = actors[id]
+		if not actor.waiting:
+			var cell := projectile_cell(actor.p)
+			if not cells.has(cell):
+				cells[cell] = []
+			cells[cell].append(id)
+	return cells
+
+func projectile_targets(cells: Dictionary, from: Vector3, to: Vector3) -> Array:
+	# Leave room for prone bodies, turret offsets and a dismount during this batch.
+	var margin := Vector3(4.5, 0.0, 4.5)
+	var first := projectile_cell(from.min(to) - margin)
+	var last := projectile_cell(from.max(to) + margin)
+	var ids := []
+	for x in range(first.x, last.x + 1):
+		for z in range(first.y, last.y + 1):
+			var cell := Vector2i(x,z)
+			if cells.has(cell):
+				ids.append_array(cells[cell])
+	return ids
+
 func update_projectiles() -> void:
+	if projectiles.is_empty():
+		return
+	var cells := projectile_index()
 	var shell_hits: Dictionary = {}
 	for index in range(projectiles.size() - 1, -1, -1):
 		var projectile: Dictionary = projectiles[index]
@@ -893,12 +925,13 @@ func update_projectiles() -> void:
 		var limit := Arena.world_hit(start, destination)
 		var vehicle := vehicle_hit(start, limit, projectile.owner)
 		limit = vehicle[1]
-		var contact := actor_hit(projectile.owner, start, limit)
+		var candidates := projectile_targets(cells,start,limit)
+		var contact := actor_hit(projectile.owner, start, limit, 0.0, false, candidates)
 		var target := int(contact[0])
 		var impact: Vector3 = contact[1]
 		var vehicle_id: int = vehicle[0] if target == 0 else 0
 		if projectile.weapon != Equipment.LAUNCHER:
-			var corpse := actor_hit(projectile.owner, start, impact, 0.0, true)
+			var corpse := actor_hit(projectile.owner, start, impact, 0.0, true, candidates)
 			if corpse[0] != 0:
 				var direction := velocity.normalized()
 				var strength := 3.9 if projectile.weapon in Equipment.SNIPERS else (2.6 if projectile.weapon in Equipment.SHOTGUNS else 1.65)
@@ -922,6 +955,7 @@ func update_projectiles() -> void:
 			projectile.p = Arena.world_hit(safe, offset).move_toward(safe, 0.008)
 			projectile.blast_position = impact
 			explode(projectile)
+			cells = projectile_index()
 		elif vehicle_id != 0:
 			damage_vehicle(vehicles[vehicle_id], maxi(7, roundi(Equipment.DAMAGE[projectile.weapon] * 0.31)), projectile.owner)
 		elif target != 0:
@@ -959,13 +993,15 @@ func projectile_damage(target: int, owner: int, weapon: int, amount: int, headsh
 	var push := (heading * (7.5 if primary else 4.7) + Vector3.UP * (1.72 if primary else 1.15)) * strength
 	damage(target, owner, amount, push, (46 if primary else 36) if amount >= 22 else 0, weapon, headshot, impact, segment, offset, velocity.normalized())
 
-func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0, corpse_only: bool = false) -> Array:
+func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0, corpse_only: bool = false, candidates: Variant = null) -> Array:
 	var distance := from.distance_to(limit)
 	var result := limit
 	var target_id := 0
 	var region := HitRegions.NONE
 	var hit_offset := Vector3.ZERO
-	for other: int in actors:
+	var ray_low := from.min(limit) - Vector3.ONE * padding
+	var ray_high := from.max(limit) + Vector3.ONE * padding
+	for other: int in (actors if candidates == null else candidates):
 		var target: Dictionary = actors[other]
 		if other == owner or target.waiting or (target.hp <= 0) != corpse_only:
 			continue
@@ -982,6 +1018,12 @@ func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0, 
 		var height := Arena.actor_eye(target) + 0.12
 		var down_pose: bool = target.down > 0 or (target.recover > 0 and target.stance == 2)
 		var origin: Vector3 = Arena.turret_operator(target.p, target.yaw) if target.mount < 0 else target.p
+		# Reject distant actors before transforming the segment into their frame.
+		var reach := 1.27 if down_pose or target.stance == 2 else 0.93
+		if origin.x < ray_low.x - reach or origin.x > ray_high.x + reach \
+				or origin.z < ray_low.z - reach or origin.z > ray_high.z + reach \
+				or origin.y < ray_low.y - height - 0.12 or origin.y > ray_high.y + 0.06:
+			continue
 		var facing: float = target.fall_yaw if down_pose else target.yaw
 		var local_from := (from - origin).rotated(Vector3.UP, -facing)
 		var local_to := (limit - origin).rotated(Vector3.UP, -facing)

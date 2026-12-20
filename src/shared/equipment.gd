@@ -31,9 +31,9 @@ const NAMES := ["АК-47", "Glock-18", "РПГ-7", "Осколочная гра�
 	"M4A1-S", "AWP", "SSG 08", "Desert Eagle", "Dual Berettas", "R8 Revolver", "Дымовая", "Молотов", "Станковый пулемёт",
 	"ВСС", "UMP-45", "MG3", "Светошумовая", "Ящик с боеприпасами", "Медкомплект", "Ремонтная дрель", "USP-S", "M4A4"]
 const SLOTS := [[0, NOVA, XM1014, M4, M4A4, AWP, SSG, VSS, UMP, MG3], [GLOCK, USP, DEAGLE, DUAL, REVOLVER],
-	[FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK], [LAUNCHER, AMMO_PACK, MED_PACK, DRILL]]
+	[FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK], [AMMO_PACK, MED_PACK, DRILL, LAUNCHER]]
 const SLOT_NAMES := ["Основное", "Второе", "Метательный слот", "Спецснаряжение"]
-const DEFAULT := [0, GLOCK, FRAG, LAUNCHER]
+const DEFAULT := [0, GLOCK, FRAG, AMMO_PACK]
 const ALL := 15
 const SHOT_EVENT := 16
 const CAPACITY := [30, 20, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0, 12, 30]

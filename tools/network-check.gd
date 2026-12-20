@@ -43,6 +43,20 @@ func run():
 		await until(func():return first.local.hp>0 and second.local.hp>0,"spawn")
 		var room: RefCounted = host.rooms[first.room_code]
 		var id: int = first.multiplayer.get_unique_id()
+		if map == 0:
+			var falling: Dictionary = room.actors[id]
+			falling.p = Vector3(19,2.4,5)
+			falling.v = -5.0
+			await until(func():return second.frames.back().actors[id].v < -4.5,"remote fall")
+			var peak_roll := 0.0
+			while second.frames.back().actors[id].v < -0.1:
+				var model: Node3D = second.view.models[id]
+				peak_roll = maxf(peak_roll,absf(model.get_node("Rig").rotation.z))
+				await process_frame
+			assert(peak_roll < 0.10)
+			await create_timer(0.3).timeout
+			assert(absf(second.view.models[id].get_node("Rig").rotation.z) < 0.02)
+			print("PASS remote landing without leaning, peak roll ",peak_roll)
 		room.damage(id,id,5,Vector3(1,2,0),45)
 		await until(func():return first.local.has("bones") and second.frames.back().actors[id].has("bones"),"ragdoll")
 		await until(func():return first.local.recover>0,"recovery")
