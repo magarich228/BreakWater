@@ -11,9 +11,12 @@ func run():
 	view.weapon_model.hide()
 	var soldier = view.new_soldier(1)
 	soldier.get_meta("weapon").hide()
-	for id in 3:
+	for id in Arena.MAP_NAMES.size():
 		view.load_map(id)
 		view.overview()
+		if id == Arena.DISTRICT:
+			view.camera.position = Vector3(4,8,27)
+			view.camera.look_at(Vector3(-3,6,-6))
 		soldier.hide()
 		await capture("map"+str(id))
 	view.load_map(0)

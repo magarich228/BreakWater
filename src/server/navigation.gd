@@ -132,13 +132,13 @@ static func build_ground() -> AStar3D:
 			var b := nav.get_point_position(tiles[next])
 			if absf(a.y - b.y) <= 1.25 and clear_walk(a, b, Arena.CROUCH_HEIGHT):
 				nav.connect_points(tiles[tile], tiles[next])
-	if Arena.map_id == 1:
-		link_forest_buildings(nav)
+	if Arena.map_id in [1,Arena.DISTRICT]:
+		link_buildings(nav,Arena.Forest if Arena.map_id == 1 else Arena.District)
 	return nav
 
-static func link_forest_buildings(nav: AStar3D) -> void:
+static func link_buildings(nav: AStar3D, layout: Script) -> void:
 	var floors := {}
-	for deck: AABB in Arena.Forest.decks:
+	for deck: AABB in layout.decks:
 		var height := deck.end.y
 		for x in range(ceili(deck.position.x + 0.24), floori(deck.end.x - 0.24) + 1):
 			for z in range(ceili(deck.position.z + 0.24), floori(deck.end.z - 0.24) + 1):
@@ -156,7 +156,7 @@ static func link_forest_buildings(nav: AStar3D) -> void:
 			var other: int = floors[key + offset]
 			if clear_walk(nav.get_point_position(id), nav.get_point_position(other), Arena.CROUCH_HEIGHT):
 				nav.connect_points(id, other)
-	for flight: Array in Arena.Forest.stairs:
+	for flight: Array in layout.stairs:
 		var start: Vector3 = flight[0]
 		var finish: Vector3 = flight[1]
 		var heading := (finish - start).slide(Vector3.UP).normalized()

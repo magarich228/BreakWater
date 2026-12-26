@@ -166,7 +166,7 @@ func draw_full_map_flags(area: Rect2, lower: Vector2, width: float) -> void:
 		draw_string(ThemeDB.fallback_font, marker + Vector2(-4, 4), char(65 + index),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#111c20"))
 		if map_id != 0:
-			var title: String = Arena.Trench.BASE_NAMES[index] if map_id == Arena.TRENCH_MAP else Arena.Forest.BASE_NAMES[index]
+			var title: String = Arena.District.BASE_NAMES[index] if map_id == Arena.DISTRICT else Arena.Trench.BASE_NAMES[index] if map_id == Arena.TRENCH_MAP else Arena.Forest.BASE_NAMES[index]
 			var font := ThemeDB.fallback_font
 			var text_width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 			var label_at := marker + Vector2(16.0 if marker.x + text_width + 19.0 < area.end.x else -text_width - 16.0, 5.0)
@@ -326,6 +326,9 @@ func render_atlas() -> ImageTexture:
 				paint_box(image, entry[0], Color("#797b74"))
 			elif entry[1] == "sand":
 				paint_box(image, entry[0], Color("#716754"))
+	elif map_id == Arena.DISTRICT:
+		for box: AABB in Arena.District.decks:
+			paint_box(image,box,Color("#91877b"))
 	else:
 		for box: AABB in Arena.Layout.decks:
 			paint_box(image, box, Color("#617071"))

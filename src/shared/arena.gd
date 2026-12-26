@@ -5,9 +5,11 @@ const Forest = preload("res://src/shared/maps/forest_layout.gd")
 const Trench = preload("res://src/shared/maps/trench_layout.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const Hull = preload("res://src/shared/maps/map_hull.gd")
+const DISTRICT := 3
+const District = preload("res://src/shared/maps/district_layout.gd")
 const TRENCH_MAP := 2
-const MAP_NAMES := ["Недострой", "Сосновый рубеж", "Серая линия"]
-const LOBBY_PROTOCOL := 835
+const MAP_NAMES := ["Недострой", "Сосновый рубеж", "Серая линия", "Микрорайон"]
+const LOBBY_PROTOCOL := 840
 const INPUT_BYTES := 14
 const MAX_ACTORS := 32
 const MAX_BOTS := MAX_ACTORS - 1
@@ -63,22 +65,30 @@ static func select_map(id: int) -> void:
 static func bounds() -> float:
 	if map_id == TRENCH_MAP:
 		return Trench.LIMIT
+	if map_id == DISTRICT:
+		return District.LIMIT
 	return Forest.LIMIT if map_id == 1 else Layout.LIMIT
 
 static func flags() -> Array:
 	if map_id == TRENCH_MAP:
 		return Trench.FLAGS
+	if map_id == DISTRICT:
+		return District.FLAGS
 	return Forest.FLAGS if map_id == 1 else Layout.FLAGS
 
 static func base_spawn(team: int) -> Vector3:
 	return Maps.bases[map_id][team]
 
 static func obstacles(from: Vector3, to: Vector3, margin: float = 0.32) -> Array:
+	if map_id == DISTRICT:
+		return District.nearby(from,to,margin)
 	return Forest.boxes_between(Maps.grids[map_id], from, to, margin)
 
 static func obstacle_hulls() -> Dictionary[AABB, Hull]:
 	if map_id == TRENCH_MAP:
 		return Trench.hulls
+	if map_id == DISTRICT:
+		return District.hulls
 	return Forest.hulls if map_id == 1 else Layout.hulls
 
 static func gun_mounts() -> Array:
@@ -277,6 +287,8 @@ static func weapon_rest(aimed: bool) -> Vector3:
 
 static func world_hit(from: Vector3, to: Vector3, radius: float = 0.0) -> Vector3:
 	var closest := solid_hit(from, to, radius)
+	if map_id == DISTRICT and minf(from.y,closest.y)>radius:
+		return closest
 	var steps := maxi(1, ceili(from.distance_to(closest) * 1.5))
 	var above := from
 	for index in range(1, steps + 1):
@@ -293,6 +305,8 @@ static func world_hit(from: Vector3, to: Vector3, radius: float = 0.0) -> Vector
 	return closest
 
 static func solid_hit(from: Vector3, to: Vector3, radius: float = 0.0) -> Vector3:
+	if map_id == DISTRICT and radius <= 0.15:
+		return District.trace(from,to,radius)
 	var closest := to
 	var hulls := obstacle_hulls()
 	for box: AABB in obstacles(from, to, radius):

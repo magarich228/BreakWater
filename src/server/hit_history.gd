@@ -2,7 +2,7 @@ extends RefCounted
 
 const Arena = preload("res://src/shared/arena.gd")
 const SNAPSHOT_INTERVAL := 3
-const MAX_REWIND := 15
+const MAX_REWIND := 21
 const UNITS_PER_TICK := 4
 
 var frames := {}
@@ -22,7 +22,7 @@ func record(tick: int, actors: Dictionary, bodies: Node) -> void:
 			pose.capsules = bodies.hit_capsules(id)
 		frame[id] = pose
 	frames[tick] = frame
-	frames.erase(tick - 24)
+	frames.erase(tick - MAX_REWIND - 6)
 
 func sample(stamp: int) -> Dictionary:
 	if sampled.has(stamp):

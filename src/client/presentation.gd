@@ -30,6 +30,16 @@ const DEFAULT_SERVER_PORT := 28740
 @onready var camera: Camera3D = $Camera
 @onready var gesture_pose: Node3D = $Camera/Gesture
 var map_root: Node3D
+var glass_bits := PackedByteArray()
+
+func sync_glass(bits: PackedByteArray) -> void:
+	if bits == glass_bits:
+		return
+	var panes := map_root.get_node("Glass")
+	for i in panes.get_child_count():
+		panes.get_child(i).visible = not bool(bits[i >> 3] & (1 << (i & 7)))
+	glass_bits = bits
+
 var map_id := -1
 var map_picker := OptionButton.new()
 var mode_picker := OptionButton.new()
@@ -362,6 +372,7 @@ func load_map(id: int) -> void:
 	if is_instance_valid(map_root):
 		remove_child(map_root)
 		map_root.queue_free()
+	glass_bits.clear()
 	map_root = Arena.Maps.scenes[id].instantiate()
 	add_child(map_root)
 	flags.clear()
@@ -1666,8 +1677,9 @@ func render_soldier(id: int, actor: Dictionary, place: Vector3, facing: float, d
 		if driving:
 			model.basis = VehiclePhysics.orientation(quad)
 		var rig: Node3D = model.get_node("Rig")
-		rig.position = Vector3(0.0, -0.48, 0.0)
-		rig.rotation = Vector3(-0.15 if driving else 0.12, 0.0, 0.0)
+		rig.rotation = Vector3(-0.24 if driving else 0.10, 0.0, 0.0)
+		# Tilt about the hips instead of the feet, keeping the pelvis on the saddle.
+		rig.position = Vector3.UP*(0.515 if driving else 0.545) - rig.basis*Vector3.UP*0.88
 		var motion: RefCounted = model.get_meta("motion")
 		var handlebar := quad_models[actor.mount].get_node("Handlebar") as Node3D
 		if driving:
@@ -2826,12 +2838,15 @@ func make_gun_sound(weapon: int) -> AudioStreamWAV:
 		return service_shots[weapon][0]
 	var recording := "res://audio/shot_%s.wav" % GUN_RECORDINGS[weapon]
 	var source: AudioStreamWAV
-	if ResourceLoader.exists(recording):
+	if weapon in [Equipment.UMP,Equipment.DEAGLE,Equipment.MG3] and FileAccess.file_exists(recording):
+		# The editor may import WAV as QOA. The transient filter needs PCM samples.
+		source = AudioStreamWAV.load_from_file(recording,{"compress/mode":0})
+	elif ResourceLoader.exists(recording):
 		source = load(recording) as AudioStreamWAV
 	elif FileAccess.file_exists(recording):
 		source = AudioStreamWAV.load_from_file(recording)
 	if source != null:
-		if weapon in [Equipment.UMP, Equipment.MG3]:
+		if weapon in [Equipment.UMP, Equipment.MG3, Equipment.DEAGLE]:
 			return WeaponAudio.shot(source, weapon)
 		return source
 	if weapon < 3:
@@ -2878,10 +2893,27 @@ func play_local_sound(kind: int, level: float) -> void:
 	audio.finished.connect(audio.queue_free)
 	audio.play()
 
+var impact_voices: Array[AudioStreamPlayer3D] = []
+
 func positional_sound(kind: int, at: Vector3, level: float) -> void:
 	if camera.position.distance_squared_to(at) > 55.0 * 55.0:
 		return
-	var audio := AudioStreamPlayer3D.new()
+	var audio: AudioStreamPlayer3D
+	if kind == 2:
+		for voice in impact_voices:
+			if not voice.playing:
+				audio = voice
+				break
+		if audio == null and impact_voices.size() >= 16:
+			return
+	if audio == null:
+		audio = AudioStreamPlayer3D.new()
+		add_child(audio)
+		if kind == 2:
+			impact_voices.append(audio)
+		else:
+			audio.finished.connect(audio.queue_free)
+	audio.pitch_scale = 1.0
 	audio.position = at
 	audio.stream = sounds[kind]
 	audio.bus = world_audio_bus
@@ -2889,8 +2921,6 @@ func positional_sound(kind: int, at: Vector3, level: float) -> void:
 	audio.unit_size = 4
 	audio.max_distance = 55
 	spatial_cues(audio, at)
-	add_child(audio)
-	audio.finished.connect(audio.queue_free)
 	audio.play()
 
 func reload_beats(weapon: int, before: float, progress: float, at: Vector3 = Vector3.INF) -> void:

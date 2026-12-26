@@ -6,7 +6,7 @@ func _initialize():
 	call_deferred("run")
 
 func run():
-	for map_id in 3:
+	for map_id in Arena.MAP_NAMES.size():
 		seed(673)
 		var room := Room.new(32, 3, 15, map_id, 2)
 		room.join(1)
@@ -51,7 +51,7 @@ func run():
 	quit()
 
 func full_rounds() -> void:
-	for map_id in 3:
+	for map_id in Arena.MAP_NAMES.size():
 		seed(673)
 		var room := Room.new(32,3,15,map_id,2)
 		room.join(1)

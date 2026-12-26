@@ -19,10 +19,13 @@ static func shot(source: AudioStreamWAV, weapon: int) -> AudioStreamWAV:
 		var value := sample
 		match weapon:
 			Equipment.UMP:
-				var crack := (sample - filtered) * exp(-time * 132.0) * 0.78
-				var body := sin(TAU * (139.0 * time - 215.0 * time * time)) * exp(-time * 66.0)
+				var crack := (sample - filtered) * exp(-time * 61.0) * 1.65
+				var body := sin(TAU * (122.0 * time - 305.0 * time * time)) * exp(-time * 46.0)
 				var action := tap(time - 0.027, sample - filtered, 1190.0, 0.36)
-				value = filtered * exp(-time * 14.0) * 0.84 + crack + body * 0.43 + action
+				value = tanh(filtered * exp(-time * 7.0) * 1.25 + crack + body * 0.62 + action)
+			Equipment.DEAGLE:
+				var thump := sin(TAU*(107.0*time-220.0*time*time))*exp(-time*34.0)
+				value = tanh(sample*1.17 + (sample-filtered)*0.63 + thump*0.49 + tap(time-0.041,sample,1680,0.26))
 			Equipment.MG3:
 				var belt := sin(TAU * 1690.0 * time) * exp(-time * 81.0)
 				value = sample * 0.84 + filtered * 0.19 + belt * 0.17
@@ -32,7 +35,7 @@ static func shot(source: AudioStreamWAV, weapon: int) -> AudioStreamWAV:
 static func suppressed_shot(weapon: int, close: bool) -> AudioStreamWAV:
 	var vss := weapon == Equipment.VSS
 	var usp := weapon == Equipment.USP
-	var duration := 0.23 if vss else 0.16
+	var duration := 0.23 if vss else (0.21 if usp else 0.29)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 419247 + weapon * 233
 	var frame_count := roundi(SAMPLE_RATE * duration)
@@ -57,6 +60,13 @@ static func suppressed_shot(weapon: int, close: bool) -> AudioStreamWAV:
 		action += tap(time - (0.035 if vss else (0.019 if usp else 0.023)), metal, 1095.0 if vss else 1710.0, 0.34)
 		var reflection := low * impulse_envelope(time - (0.047 if vss else 0.033), 43.0) * (0.31 if close else 0.83)
 		var sample := pressure + opening * (0.96 if close else 0.48) + action * (1.0 if close else 0.14) + reflection
+		if not vss:
+			var piston := sin(TAU*((258.0 if usp else 178.0)*time-620.0*time*time))
+			var puff := (low*1.9 + piston*0.42)*exp(-time*(96.0 if usp else 63.0))
+			var tail := low*impulse_envelope(time-0.026,21.0 if usp else 16.0)
+			sample = opening*(1.9 if close else 0.66) + puff + pressure*0.64
+			sample += action*(0.78 if close else 0.08) + tail*(0.45 if close else 1.1)
+			sample += tap(time-(0.051 if usp else 0.038),metal,1280 if usp else 970,0.24 if close else 0.03)
 		sample *= smoothstep(0.0, 0.00016, time) * (1.0 - smoothstep(duration - 0.052, duration, time))
 		data.encode_s16(index * 2, roundi(tanh(sample) * 32100.0))
 	return make_stream(data, SAMPLE_RATE)

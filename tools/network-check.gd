@@ -4,6 +4,25 @@ const Host = preload("res://src/server/game_server.gd")
 const Client = preload("res://src/client/game_client.gd")
 const Arena = Host.Arena
 
+var relay := PacketPeerUDP.new()
+var queue := []
+var client_port := 0
+var host_port := 0
+var latency := 0
+
+func relay_frame() -> void:
+	var now := Time.get_ticks_msec()
+	while relay.get_available_packet_count():
+		var packet := relay.get_packet()
+		var source := relay.get_packet_port()
+		if source != host_port:
+			client_port = source
+		queue.append([now+latency+randi_range(-8,8),client_port if source==host_port else host_port,packet])
+	while not queue.is_empty() and queue.front()[0] <= now:
+		var record: Array = queue.pop_front()
+		relay.set_dest_address("127.0.0.1",record[1])
+		relay.put_packet(record[2])
+
 func _initialize():
 	run.call_deferred()
 
@@ -58,7 +77,7 @@ func moving_target(first: Node, second: Node, room: RefCounted, shooter_id: int)
 	var observed: Dictionary = first.frames.back()
 	var seen_tick: int = observed.tick
 	assert(Vector3(observed.actors[target_id].p).distance_to(target.p) < 0.1)
-	for index in 3:
+	for index in (0 if latency else 3):
 		await physics_frame
 	for index in 5:
 		target.p.x = 19.0 + (index + 1) * 0.34
@@ -77,10 +96,19 @@ func run():
 	var first: Node = session("First",Client.new())
 	var second: Node = session("Second",Client.new())
 	var port: int = host.multiplayer.multiplayer_peer.host.get_local_port()
-	for client in [first,second]:
-		client.connect_to_server("127.0.0.1",port)
+	host_port = port
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--delay="):
+			latency = int(arg.get_slice("=",1))
+	if latency:
+		var result := relay.bind(0,"127.0.0.1")
+		assert(result == OK)
+		process_frame.connect(relay_frame)
+		print("Testing ENet RTT ",2*latency," ms with ±8 ms jitter each way")
+	first.connect_to_server("127.0.0.1",relay.get_local_port() if latency else port)
+	second.connect_to_server("127.0.0.1",port)
 	await until(func():return first.connected and second.connected,"connection")
-	for map in 3:
+	for map in Arena.MAP_NAMES.size():
 		first.room_request.rpc_id(1,1,"",3,1,15,Arena.LOBBY_PROTOCOL+map)
 		await until(func(): return not first.local.is_empty(),"create room")
 		second.room_request.rpc_id(1,2,first.room_code,0,1,15,Arena.LOBBY_PROTOCOL+map)
@@ -104,7 +132,25 @@ func run():
 			await create_timer(0.3).timeout
 			assert(absf(second.view.models[id].get_node("Rig").rotation.z) < 0.02)
 			print("PASS remote landing without leaning, peak roll ",peak_roll)
+			if latency:
+				var previous: float = first.interpolation_tick
+				var starved := 0
+				for i in 120:
+					await physics_frame
+					assert(first.interpolation_tick >= previous)
+					if first.interpolation_tick == first.frames.back().tick:
+						starved += 1
+					previous = first.interpolation_tick
+				print("Interpolation underruns ",starved," / 120, buffer ",first.buffer_ticks)
+				assert(starved < 12)
 			await moving_target(first,second,room,id)
+			if latency:
+				quit()
+				return
+		if map == Arena.DISTRICT:
+			var pane: AABB = Arena.District.panes[0]
+			room.break_glass(pane.get_center()-Vector3.RIGHT,pane.get_center()+Vector3.RIGHT,0.07)
+			await until(func():return not second.view.map_root.get_node("Glass").get_child(0).visible,"broken glass")
 		room.damage(id,id,5,Vector3(1,2,0),45)
 		await until(func():return first.local.has("bones") and second.frames.back().actors[id].has("bones"),"ragdoll")
 		await until(func():return first.local.recover>0,"recovery")

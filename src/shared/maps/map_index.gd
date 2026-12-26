@@ -6,20 +6,27 @@ const Hull = preload("res://src/shared/maps/map_hull.gd")
 const F = preload("res://src/shared/maps/forest_layout.gd")
 const C = preload("res://src/shared/maps/construction_layout.gd")
 const T = preload("res://src/shared/maps/trench_layout.gd")
-const PATHS = ["construction", "forest", "trenches"]
+const D = preload("res://src/shared/maps/district_layout.gd")
+const PATHS = ["construction", "forest", "trenches", "district"]
 static var scenes: Dictionary[int, PackedScene] = {}
-static var grids: Array = [{}, {}, {}]
-static var heights: Array = [[], [], []]
-static var homes := [[],[],[]]
-static var reinforcements := [[],[],[]]
-static var bases: Array = [[], [], []]
+static var grids: Array = [{}, {}, {}, {}]
+static var heights: Array = [[], [], [], []]
+static var homes := [[], [], [], []]
+static var reinforcements := [[], [], [], []]
+static var bases: Array = [[], [], [], []]
 
 static func ensure(id: int) -> void:
 	if scenes.has(id):
 		return
 	var scene := load("res://src/shared/scenes/maps/%s.tscn" % PATHS[id]) as PackedScene
 	var root := scene.instantiate() as Node3D
-	var layout: Script = [C,F,T][id]
+	var layout: Script = [C,F,T,D][id]
+	if id == 3:
+		for pane: MeshInstance3D in root.get_node("Glass").get_children():
+			var box := world_pose(pane) * pane.mesh.get_aabb()
+			D.by_box[box] = D.panes.size()
+			D.panes.append(box)
+			F.index_box(D.windows,box)
 	if id == 1:
 		for path: Path3D in root.get_node("Roads").get_children():
 			var road := []
@@ -99,6 +106,9 @@ static func index_shape(id: int, node: CollisionShape3D, layout: Script) -> void
 		if kind == "Trunk":
 			hull.trunk = true
 			F.trees.append([hull])
+	if id == 3:
+		D.index_box(box)
+		return
 	F.index_box(grids[id], box)
 	if id == 0:
 		C.solids.append(box)
@@ -112,6 +122,8 @@ static func index_shape(id: int, node: CollisionShape3D, layout: Script) -> void
 		layout.decks.append(box)
 
 static func ground(id: int, x: float, z: float) -> float:
+	if id == 3:
+		return 0.0
 	var grid: Array = heights[id]
 	var samples: PackedFloat32Array = grid[0]
 	var width: int = grid[2]

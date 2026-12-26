@@ -64,8 +64,9 @@ func run():
 		quit()
 		return
 	root.size = Vector2i(1280,720)
-	client._on_room_reply("TEST1",1,"",15,1)
-	var room := Room.new(32,3,15,1)
+	var selected := Arena.DISTRICT if "--district" in OS.get_cmdline_user_args() else 1
+	client._on_room_reply("TEST1",1,"",15,selected)
+	var room := Room.new(32,3,15,selected)
 	room.join(1)
 	room.deploy(1,room.actors[1].life,[0,1,3,19])
 	view.camera.position = Vector3(3, Arena.ground(3,20)+3.0, 20)
@@ -80,7 +81,7 @@ func run():
 	room.tick+=1
 	client.receive_snapshot(room.snapshot(),0,0)
 	var actors: Dictionary = client.frames.back().actors
-	for phase in ["idle","fire"]:
+	for phase in ["idle","fire","hits"]:
 		var samples := PackedFloat64Array()
 		for i in 200:
 			await process_frame
@@ -88,7 +89,9 @@ func run():
 			for id in actors:
 				var a: Dictionary = actors[id]
 				view.render_soldier(id,a,a.p,a.yaw,dt)
-				if phase=="fire" and posmod(i+int(id),11)==0:
+				if phase=="hits" and i%5==0 and id==1:
+					view.projectile_impact(i,1,view.camera.position-view.camera.basis.z*1.6,Vector3.BACK)
+				if phase!="idle" and posmod(i+int(id),11)==0:
 					var from: Vector3 = a.p + Vector3.UP*1.35
 					view.projectile_fired(i*100+id,id,false,a.weapon,from,Vector3.BACK*130.0,0.02,0)
 					view.projectile_impact(i*100+id-100,0,from+Vector3.BACK*4,Vector3.BACK)
@@ -101,7 +104,10 @@ func run():
 			if i>39:
 				samples.append(dt*1000)
 		samples.sort()
-		print("Forest 32 actors ",phase," p50/p95/p99 ms ",samples[80]," / ",samples[151]," / ",samples[158])
+		print(Arena.MAP_NAMES[selected]," 32 actors ",phase," p50/p95/p99 ms ",samples[80]," / ",samples[151]," / ",samples[158])
+	client.queue_free()
+	await process_frame
+	await process_frame
 	quit()
 
 func capture(label: String) -> void:

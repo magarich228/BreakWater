@@ -51,6 +51,12 @@ var dual_click_until := -1
 var correction := Vector3.ZERO
 var previous_prediction := Vector3.ZERO
 var interpolation_tick := -1.0
+var buffer_ticks := 7.0
+
+# Respond quickly to late snapshots, decay the extra delay slowly.
+static func adapt_buffer(previous: float, gap_ms: float) -> float:
+	var requested := clampf(3.0 + gap_ms * 0.06,5.0,10.0)
+	return lerpf(previous,requested,0.55 if requested > previous else 0.035)
 var slot_mask := Equipment.ALL
 var loadout: Array = Equipment.DEFAULT.duplicate()
 var block_fire_until_release := false
@@ -357,6 +363,11 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 				actors[id].blast_feet = feet
 				actors[id].blast_motion = motion
 				actors[id].blast_power = power
+	if map_id == Arena.DISTRICT:
+		var size := ceili(Arena.District.panes.size()/8.0)
+		if read.get_available_bytes() < size:
+			return
+		view.sync_glass(read.get_data(size)[1])
 	if read.get_available_bytes()>0:
 		var bodies := mini(read.get_u8(),floori(read.get_available_bytes()/74.0))
 		for _body in bodies:
@@ -372,6 +383,10 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 				bones.append(Transform3D(Basis(rotation.normalized()),actors[id].p+offset))
 			actors[id].bones = bones
 	finished = winner >= 0
+	if frames.is_empty():
+		buffer_ticks = 7.0
+	else:
+		buffer_ticks = adapt_buffer(buffer_ticks,(Time.get_ticks_usec()-int(frames.back().time))/1000.0)
 	frames.append({tick = tick, actors = actors, grenades = grenades, quads = quads, time = Time.get_ticks_usec()})
 	while frames.size() > 10:
 		frames.pop_front()
@@ -706,7 +721,7 @@ func predict() -> void:
 	if sent % 2 != 0 and not wants_shot:
 		return
 	var packet := StreamPeerBuffer.new()
-	for index in range(maxi(0, pending.size() - 4), pending.size()):
+	for index in range(maxi(0, pending.size() - 6), pending.size()):
 		var cmd: Array = pending[index]
 		packet.put_u32(cmd[0])
 		packet.put_u16(cmd[1])
@@ -744,7 +759,7 @@ func _process(delta: float) -> void:
 	Arena.select_map(map_id)
 	var newest: Dictionary = frames.back()
 	var elapsed := (Time.get_ticks_usec() - int(newest.time)) / 1000000.0
-	var desired := float(newest.tick) - 7.0 + minf(elapsed * 60, 3.0)
+	var desired := float(newest.tick) - buffer_ticks + minf(elapsed * 60, 3.0)
 	if interpolation_tick < 0:
 		interpolation_tick = desired
 	var rate := clampf(60.0 + (desired - interpolation_tick) * 5.0, 40.0, 86.0)
@@ -760,7 +775,7 @@ func _process(delta: float) -> void:
 	var blend := 0.0
 	if later.tick != earlier.tick:
 		blend = (render_tick - earlier.tick) / float(later.tick - earlier.tick)
-	correction *= exp(-delta * 14.0)
+	correction *= exp(-delta * lerpf(10.0,18.0,smoothstep(0.08,0.60,correction.length())))
 	quad_angle_error *= exp(-delta * 14.0)
 	var fraction := Engine.get_physics_interpolation_fraction()
 	var predicted_offset: Vector3 = (previous_prediction - local.p) * (1.0 - fraction)

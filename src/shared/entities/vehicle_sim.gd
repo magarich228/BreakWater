@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Arena = preload("res://src/shared/arena.gd")
+const Drive = preload("res://src/shared/entities/ground_drive.gd")
 const MAX_HEALTH := 280
 const HEIGHT := 0.53
 const TOP_SPEED := 15.0
@@ -10,7 +11,8 @@ const AXLE := 0.72
 const WHEEL_RADIUS := 0.31
 const DROOP := 0.18
 const GRAVITY := 15.5
-const SPRING := 112.0
+const PROFILE := {height=HEIGHT,travel=DROOP,gravity=GRAVITY,spring=134.0,damping=12.8,
+	speed=TOP_SPEED,reverse=5.2,friction=1.13,inertia=0.73}
 # The horizontal footprint stays stable as the suspension pitches and rolls.
 const BUMPERS := [Vector3(0, 0.15, 0), Vector3(0, 0.14, -0.61), Vector3(0, 0.14, 0.61)]
 const WHEELS := [Vector3(-TRACK, 0, -AXLE), Vector3(-TRACK, 0, AXLE),
@@ -26,7 +28,7 @@ static func orientation(quad: Dictionary) -> Basis:
 	return Basis.from_euler(Vector3(quad.pitch, quad.yaw, quad.roll))
 
 static func seat(quad: Dictionary, passenger: bool) -> Vector3:
-	return quad.p + orientation(quad) * Vector3(0, -0.04, 0.56 if passenger else -0.28)
+	return quad.p + orientation(quad) * Vector3(0, -0.04, 0.49 if passenger else -0.06)
 
 static func wheel_surface(p: Vector3, yaw: float) -> Vector3:
 	var basis := Basis(Vector3.UP, yaw)
@@ -51,29 +53,16 @@ static func step(quad: Dictionary, keys: int) -> float:
 	var brake := bool(keys & Arena.JUMP)
 	var p: Vector3 = quad.p
 	var yaw: float = quad.yaw
-	var old_surface := wheel_surface(p, yaw)
-	var traction := p.y <= old_surface.x + DROOP and float(quad.air) < 3.8
-	var forward3 := Arena.direction(yaw, 0.0)
-	var forward := Vector2(forward3.x, forward3.z)
+	var heights := PackedFloat32Array()
+	var basis := Basis(Vector3.UP,yaw)
+	for offset: Vector3 in WHEELS:
+		var wheel := p+basis*offset
+		heights.append(Arena.ground(wheel.x,wheel.z))
+	Drive.integrate(quad,WHEELS,heights,PROFILE,throttle,turn,brake,dt)
 	var velocity: Vector2 = quad.velocity
-	var longitudinal := velocity.dot(forward)
-	if traction:
-		var target := throttle * (TOP_SPEED if throttle > 0 else 5.2)
-		var rate := 18.0 if brake or throttle * longitudinal < -0.6 else (9.1 if throttle != 0.0 else 1.3)
-		longitudinal = move_toward(longitudinal, 0.0 if brake else target, rate * dt)
-		longitudinal -= sin(old_surface.y) * 5.0 * dt
-		var lateral := Vector2(-forward.y, forward.x)
-		var slip := velocity.dot(lateral) - sin(old_surface.z) * 4.0 * dt
-		slip *= exp(-dt * (3.3 if brake else 7.8))
-		velocity = (forward * longitudinal + lateral * slip).limit_length(18.5)
-	else:
-		velocity *= exp(-dt * 0.15)
-	quad.steer = move_toward(float(quad.steer), turn, dt * 6.5)
-	var steering: float = quad.steer * clampf(absf(longitudinal) / 3.0, 0.0, 1.0) * signf(longitudinal)
-	steering *= lerpf(1.95, 1.18, smoothstep(5.5, 15.0, absf(longitudinal)))
 	var turn_rate: float = quad.turn_rate
-	turn_rate = lerpf(turn_rate, steering if traction else 0.0, 1.0 - exp(-dt * (6.0 if traction else 1.4)))
-	yaw = wrapf(yaw + turn_rate * dt, -PI, PI)
+	yaw = wrapf(yaw+turn_rate*dt,-PI,PI)
+	var forward3 := Arena.direction(yaw,0)
 	var movement := Vector3(velocity.x, 0, velocity.y) * dt
 	var clip := sweep(p, movement, yaw)
 	var destination := p + movement
@@ -101,34 +90,13 @@ static func step(quad: Dictionary, keys: int) -> float:
 	destination.z = clampf(destination.z, -limit, limit)
 	var surface := wheel_surface(destination, yaw)
 	var air: float = quad.air
-	var compression := surface.x - p.y
-	var support_speed := clampf((surface.x - old_surface.x) / dt, -6.5, 6.5)
-	var suspension := 0.0
-	if compression >= -DROOP:
-		var bump := maxf(compression - 0.09, 0.0)
-		var damping := (support_speed - air) * 9.0
-		suspension = maxf(0.0, GRAVITY + compression * SPRING + damping + bump * 190.0)
-	air += (minf(suspension, 145.0) - GRAVITY) * dt
-	destination.y = p.y + air * dt
-	if destination.y < surface.x - 0.15:
-		destination.y = surface.x - 0.15
-		air = maxf(air, support_speed * 0.63)
-	if not traction and suspension > 24.0:
-		pitch_rate += clampf((surface.y - quad.pitch) * suspension * dt, -0.85, 0.85)
-
+	destination.y = p.y + air*dt
+	if destination.y < surface.x - 0.16:
+		impact = maxf(impact,-air*0.65)
+		destination.y = surface.x - 0.16
+		air = maxf(air,-air*0.13)
 	var pitch: float = quad.pitch
 	var roll: float = quad.roll
-	if suspension > 0.0:
-		var pitch_target := surface.y + throttle * smoothstep(0.0, 5.0, absf(longitudinal)) * 0.055
-		var roll_target := surface.z - steering * clampf(absf(longitudinal) * 0.018, 0.0, 0.27)
-		pitch_rate += (pitch_target - pitch) * dt * 41.0
-		roll_rate += (roll_target - roll) * dt * 48.0
-		pitch_rate *= exp(-dt * 6.8)
-		roll_rate *= exp(-dt * 7.1)
-	else:
-		pitch_rate = move_toward(pitch_rate * exp(-dt * 0.9), -0.49, 0.72 * dt)
-		roll_rate *= exp(-dt * 1.1)
-
 	quad.p = destination
 	quad.yaw = yaw
 	quad.velocity = velocity

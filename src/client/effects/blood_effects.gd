@@ -3,10 +3,12 @@ extends Node3D
 var map_id := 0
 
 const Arena = preload("res://src/shared/arena.gd")
-const MAX_DROPS := 156
+const MAX_DROPS := 96
 const MAX_MARKS := 118
 const MAX_POOLS := 42
 var drops: Array = []
+var particles := MultiMesh.new()
+var elapsed := 0.0
 var marks: Array[MeshInstance3D] = []
 var pools: Array = []
 var drops_mesh := SphereMesh.new()
@@ -25,6 +27,15 @@ func _ready() -> void:
 	drops_mesh.height = 2.0
 	drops_mesh.radial_segments = 8
 	drops_mesh.rings = 4
+	drops_mesh.material = blood_material
+	particles.transform_format = MultiMesh.TRANSFORM_3D
+	particles.mesh = drops_mesh
+	particles.instance_count = MAX_DROPS
+	particles.visible_instance_count = 0
+	var cloud := MultiMeshInstance3D.new()
+	cloud.multimesh = particles
+	cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(cloud)
 	var pattern := SurfaceTool.new()
 	pattern.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var radii: Array[float] = [0.79, 0.61, 0.91, 0.76, 1.27, 0.87, 0.60, 0.72, 1.04, 0.83, 0.62, 0.82]
@@ -39,20 +50,13 @@ func _ready() -> void:
 
 func spray(from: Vector3, direction: Vector3, lethal: bool = false) -> void:
 	var axis := direction.normalized() if not direction.is_zero_approx() else Vector3.UP
-	for index in range(24 if lethal else 13):
-		var droplet := MeshInstance3D.new()
-		droplet.mesh = drops_mesh
-		droplet.material_override = blood_material
-		droplet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for index in range(18 if lethal else 10):
 		var radius := randf_range(0.025, 0.063) * (1.24 if lethal else 1.0)
-		droplet.scale = Vector3.ONE * radius
-		droplet.position = from
-		add_child(droplet)
 		var scatter := Vector3(randf_range(-1, 1), randf_range(-0.45, 0.85), randf_range(-1, 1))
 		var velocity := (axis * randf_range(1.0, 3.9) + scatter * 4.0)
-		drops.append([droplet, velocity, randf_range(0.40, 0.95), radius])
+		drops.append([from, velocity, randf_range(0.40, 0.95), radius])
 	while drops.size() > MAX_DROPS:
-		drops.pop_front()[0].queue_free()
+		drops.pop_front()
 	pool_below(from, randf_range(0.16, 0.24), 1.95)
 
 func pool_below(from: Vector3, radius: float, reach: float) -> void:
@@ -97,11 +101,16 @@ func _process(delta: float) -> void:
 			pool[2] += delta
 			var growth := lerpf(0.24, 1.0, smoothstep(0.0, 2.2, pool[2]))
 			pool[0].scale = Vector3(pool[1].x * growth, pool[1].y * growth, 1.0)
+	elapsed += delta
+	if elapsed < 1.0/30.0:
+		return
+	delta = minf(elapsed,0.06)
+	elapsed = 0.0
 	for index in range(drops.size() - 1, -1, -1):
 		var drop: Array = drops[index]
-		var part: MeshInstance3D = drop[0]
+		var start: Vector3 = drop[0]
 		var velocity: Vector3 = drop[1] + Vector3.DOWN * 15.0 * delta
-		var start := part.position
+
 		var destination := start + velocity * delta
 		var collision := Arena.world_hit(start, destination)
 		drop[2] -= delta
@@ -109,15 +118,17 @@ func _process(delta: float) -> void:
 			mark(collision, Arena.surface_normal(collision, velocity), drop[3] * randf_range(1.25, 2.9))
 			drop[2] = 0.0
 		if drop[2] <= 0.0:
-			part.queue_free()
 			drops.remove_at(index)
 		else:
-			part.position = destination
+			drop[0] = destination
 			drop[1] = velocity
+	particles.visible_instance_count = drops.size()
+	for i in drops.size():
+		var radius: float = drops[i][3]
+		particles.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*radius),drops[i][0]))
 
 func clear_match() -> void:
-	for drop: Array in drops:
-		drop[0].queue_free()
+	particles.visible_instance_count = 0
 	for stain: MeshInstance3D in marks:
 		stain.queue_free()
 	for pool: Array in pools:

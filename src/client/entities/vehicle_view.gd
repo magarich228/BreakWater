@@ -5,7 +5,7 @@ const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const STEEL := Color("#212928")
 const RUBBER := Color("#15191b")
 const PAINT := Color("#aa9e62")
-const STEERING_PIVOT := Vector3(0, 0.63, -0.48)
+const STEERING_PIVOT := Vector3(0, 0.76, -0.43)
 const HANDLE_GRIP := Vector3(0.35, 0.0, 0.0)
 static var motor: AudioStreamWAV
 
@@ -25,7 +25,7 @@ static func quad(view: Node3D) -> Node3D:
 	view.box(handlebar, Vector3.ZERO, Vector3(0.83, 0.056, 0.075), STEEL)
 	for side in [-1, 1]:
 		view.box(handlebar, HANDLE_GRIP * side, Vector3(0.16, 0.07, 0.088), RUBBER)
-	view.box(root, Vector3(0, 0.42, -0.49), Vector3(0.075, 0.42, 0.09), STEEL).rotation.x = -0.27
+	view.box(root, Vector3(0, 0.50, -0.49), Vector3(0.075, 0.54, 0.09), STEEL).rotation.x = -0.27
 	view.box(root, Vector3(0, -0.029, -0.99), Vector3(0.80, 0.083, 0.067), STEEL)
 	var wheels: Array[Node3D] = []
 	for side in [-1, 1]:

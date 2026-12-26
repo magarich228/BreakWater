@@ -53,7 +53,7 @@ func command_stamp_tests() -> void:
 		packet.put_u32([332, 399, 401][i])
 	room.enqueue(1,packet.data_array,160)
 	var queue: Dictionary = room.actors[1].inbox
-	assert(queue[1][4] == 340)
+	assert(queue[1][4] == 332)
 	assert(queue[2][4] == 399)
 	assert(queue[3][4] == 0)
 	room.enqueue(1,packet.data_array,160)
