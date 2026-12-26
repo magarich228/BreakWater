@@ -16,12 +16,13 @@ function node(name,type='Node3D',parent='.',pos=[0,0,0],props=''){
 }
 node('Microdistrict','Node3D','')
 for(let n of ['Spawns','Flags','Stairs','Mounts','Ladders','Glass'])node(n)
+const paint=c=>res('ShaderMaterial','shader = ExtResource("weather")\nshader_parameter/tint = Color('+c.match(/../g).map(x=>parseInt(x,16)/255)+',1)')
 const mat=c=>res('StandardMaterial3D','albedo_color = Color('+c.match(/../g).map(x=>parseInt(x,16)/255)+ (c.length===6?',1)':')\ntransparency = 1\ncull_mode = 2'))
 let group, batches
 function begin(n){group=node(n,'StaticBody3D','.',[0,0,0],'collision_layer = 2');batches={}}
 function end(){
  for(let [color,items] of Object.entries(batches)){
- const mesh=res('BoxMesh','material = '+mat(color))
+ const mesh=res('BoxMesh','material = '+paint(color))
  const mm=res('MultiMesh','transform_format = 1\nmesh = '+mesh+'\ninstance_count = '+items.length+'\nbuffer = PackedFloat32Array('+items+')')
  node('Finish'+color,'MultiMeshInstance3D',group,[0,0,0],'multimesh = '+mm)
  }
@@ -30,15 +31,64 @@ function box(x,y,z,w,h,d,c,solid=true){
  if(solid)node('Solid'+serial++,'CollisionShape3D',group,[x,y,z],'shape = '+res('BoxShape3D','size = Vector3('+[w,h,d]+')'))
  ;(batches[c]??=[]).push([w,0,0,x,0,h,0,y,0,0,d,z])
 }
-const grey='929087', dark='393d40', wood='875f46', cream='d2c8a9', teal='487577', red='9e4832'
+const grey='878584', dark='393d40', wood='875f46', cream='d2c8a9', teal='536268', red='805c50'
+function beam(a,b,w,c){
+ const [x,y,z]=b.map((v,i)=>v-a[i]),len=Math.hypot(x,y,z),l=Math.hypot(x,z)||1
+ ;(batches[c]??=[]).push([w*z/l,x,-w*x*y/l/len,a[0]+x/2,0,y,w*l/len,a[1]+y/2,-w*x/l,z,-w*z*y/l/len,a[2]+z/2])
+}
 begin('District')
 box(0,-.25,0,88,.5,88,'797460')
 for(let s of [-1,1]){
  box(44*s,1.6,0,.4,3.2,88,grey)
  box(0,1.6,44*s,88,3.2,.4,grey)
- let home=node('Base'+(s+1),'Marker3D','Spawns',[0,0,-s*38])
- for(let x=-30;x<=30;x+=4)for(let z of [37,40])node('Spawn'+serial++,'Marker3D',home,[x,0,-s*(z-38)])
- for(let x of [-25,-8,8,25]){box(x,1.45,s*33,11,2.9,5,s>0?teal:red);box(x,3,s*33,11.4,.22,5.4,dark)}
+ let home=node('Base'+(s+1),'Marker3D','Spawns',[s*39,0,0])
+ for(let z=-10;z<=10;z+=2)for(let x of [38,40,42])node('Spawn'+serial++,'Marker3D',home,[s*(x-39),0,z])
+ for(let z of [-8,0,8])box(36*s,1.7,z,.32,3.4,6,grey)
+ for(let z of [-12,12])box(40*s,1.5,z,6,3,.3,grey)
+ // Garage rows with alternating open bays, shelves, tools and spare tyres.
+ for(let x=-30;x<=30;x+=6){
+ const c=[teal,red,'686c59','706c65'][(x+30)/6%4]
+ box(x,1.45,s*36,6,2.9,.18,grey)
+ for(let j of [-1,1])box(x+j*2.9,1.45,s*33,.18,2.9,6,c)
+ box(x,3,s*33,6,.22,6.25,dark)
+ if(x%12){
+ box(x,1.44,s*30,5.7,2.88,.18,c)
+ for(let k=-2;k<=2;k++)box(x+k*1.35,1.4,s*29.88,.07,2.8,.1,dark,false)
+ box(x+.26,1.32,s*29.86,.42,.12,.08,grey,false)
+ }else{
+ box(x,1.5,s*30,1.45,3,.2,c)
+ box(x-1.6,.47,s*35,2,.94,1.1,wood)
+ for(let k=0;k<6;k++)box(x-2.2+k*.26,1.28,s*35.8,.07,.45,.12,k%2?dark:red,false)
+ for(let k=0;k<3;k++)box(x+1.86,.22+k*.43,s*34,1,.41,1,'262527')
+ box(x+1.7,1.8,s*35.6,2,.1,.6,wood)
+ for(let k=0;k<4;k++)box(x+1.2+k*.35,2.05,s*35.6,.27,.39,.33,k%2?teal:cream,false)
+ }
+ }
+ for(let z=-39;z<=39;z+=6){
+ let x=s*(Math.abs(z)<14?43:38+Math.sin(z)*3)
+ box(x,3,z,.32,6,.32,'413931')
+ for(let i=0;i<13;i++){
+ let a=i*2.4+z,b=[x+Math.sin(a)*2.1,4+i*.34,z+Math.cos(a)*2.2]
+ beam([x,2.6+i*.24,z],b,.095,'473e38')
+ beam(b,[b[0]+.7,b[1]+1,b[2]+.45],.048,dark)
+ beam(b,[b[0]-.6,b[1]+1.5,b[2]-.5],.043,dark)
+ }
+ }
+ for(let x of [s*2.9,s*34])for(let z of [-26,-9,8,25]){
+ box(x,3,z,.16,6,.16,dark)
+ beam([x,5.4,z],[x+s,6.1,z],.085,dark)
+ box(x+s,6.1,z,.88,.14,.38,'ffbd66',false)
+ node('Lamp'+serial++,'OmniLight3D','.',[x+s,5.85,z],'light_color = Color(1,0.51,0.19,1)\nlight_energy = 4.2\nomni_range = 10.0\nomni_attenuation = 0.6')
+ if(z<25)for(let k=0;k<8;k++){
+ const cord=i=>[x,5.9-.83*Math.sin(i*Math.PI/8),z+17*i/8]
+ beam(cord(k),cord(k+1),.035,dark)
+ }
+ }
+ for(let k=0;k<9;k++){
+ let x=k*13-52,h=14+6*Math.cos(k)
+ box(x,h/2,62*s,12,h,10,'535862',false)
+ for(let i=2;i<h;i+=3)for(let j=-4;j<=4;j+=2)box(x+j,i,56.9*s,1.3,1.4,.13,(i+j+k)%7?'303743':'ffbd66',false)
+ }
  for(let x of [6,31]){
  box(x*s,.012,0,6,.024,65,'494748',false)
  for(let i=0;i<42;i++)box(x*s+Math.sin(i*53)*2,.03,i*1.5-31,.25+(i%5)*.24,.014,.28+i%3*.23,i%3?dark:'605b52',false)
@@ -81,7 +131,7 @@ for(let z of [0]){
 end()
 for(let s of [-1,1]){
  const X=u=>s*(18+u), accent=s<0?teal:red
- for(let [z,f] of [[-5*s,1],[6*s,3]]){
+ for(let [z,f] of [[-4*s,1],[4*s,3]]){
  let flag=node('Flag'+serial++,'Marker3D','Flags',[X(-4),f*3,z])
  for(let dz of [-1,1])node('Backup'+serial++,'Marker3D',flag,[4*s,0,dz])
  }
@@ -97,6 +147,8 @@ for(let s of [-1,1]){
  if(f===5){
  for(let u of [-8,8])B(u,.42,0,.25,.84,48,grey)
  for(let z of [-19,-6,6,19]){B(-3,1,z,3.4,2,2,grey);B(-3,2,z,3.65,.18,2.3,dark)}
+ B(.2,1.15,18*s,3.2,2.3,.22,grey)
+ B(1.7,1.15,19*s,.25,2.3,2,grey)
  end();continue
  }
  for(let u of [-8,8]){
@@ -105,13 +157,23 @@ for(let s of [-1,1]){
  for(let z=-22;z<=22;z+=4){
  const door=!f&&Math.abs(z)===6
  for(let j of [-1,1])B(u,1.5,z+j*1.62,.28,3,.76,grey)
- B(u,2.61,z,.28,.78,2.48,cream)
+ B(u,2.61,z,.28,.78,2.48,grey)
+ if(u<0&&f&&[ -18,-2,14 ].includes(z)){
+ B(-8.88,-.08,z,1.9,.16,3.6,grey)
+ B(-8.88,2.75,z,1.9,.15,3.6,grey)
+ for(let j of [-1,1])B(-8.88,1.35,z+j*1.74,1.9,2.7,.12,grey)
+ B(-9.75,.48,z,.13,.96,3.48,accent)
+ for(let j of [-1,0,1])B(-9.75,1.82,z+j*.96,.14,1.72,.055,cream,false)
+ node('Balcony'+serial++,'MeshInstance3D','Glass',[X(-9.75),Y+1.82,z],'cast_shadow = 0\nmesh = '+res('BoxMesh','size = Vector3(0.04,1.72,3.42)\nmaterial = '+mat('72868f70')))
+ continue
+ }
+ B(u+Math.sign(u)*.15,1.5,z+1.3,.04,3,.05,'414342',false)
  if(door){B(u+Math.sign(u)*.86,2.4,z,1.9,.18,3.1,accent);continue}
- B(u,.36,z,.28,.72,2.48,accent)
+ B(u,.36,z,.28,.72,2.48,grey)
  B(u,.71,z,.44,.07,2.58,cream,false)
  B(u,1.47,z+.62,.09,1.5,.06,cream,false)
  node('Pane'+serial++,'MeshInstance3D','Glass',[X(u),Y+1.47,z],'cast_shadow = 0\nmesh = '+res('BoxMesh','size = Vector3(0.04,1.5,2.48)\nmaterial = '+mat('76b0c844')))
- if(u<0&&f&&((z+22)/4+f)%3===0){B(-8.75,-.08,z,1.5,.16,3.5,grey);B(-9.45,.42,z,.14,.84,3.5,accent)}
+
  }
  }
  for(let z of [-12,12]){
@@ -132,6 +194,12 @@ for(let s of [-1,1]){
  for(let j of [-1,1])B(4.5,.57,z+j*1.91,7,1.14,.03,'456053',false)
  if(!f)for(let k=0;k<6;k++)B(1.8,1.3,z-2.36+k*.38,.24,.31,.32,'77796c',false)
  }
+ // Offset cross walls break up the long centre corridor.
+ if(f>0)for(let z of (f%2?[-8,2,16]:[-16,-3,8])){
+ let side=(z<0?-1:1)*s
+ B(side*.87,1.18,z,1.42,2.36,.27,wood)
+ for(let k=0;k<4;k++)B(side*.87,.28+k*.52,z+.15,1.24,.43,.08,'5e473b',false)
+ }
  for(let z of [-16,-8,0,8,16]){
  B(-5,1.5,z,6,3,.16,cream)
  if(Math.abs(z)!==8)B(5,1.5,z,6,3,.16,cream)
@@ -145,7 +213,14 @@ for(let s of [-1,1]){
  B(j*1.6,2.65,z-flip*3,.18,.7,2,accent)
  const variant=(f+(z+20)/8+(s+1)+j+1)%3
  B(j*4.6,.013,z,3.4,.025,3.1,variant===0?'786557':variant===1?'845442':'767569',false)
+ if(f>0&&variant===1){
+ B(j*5,1.5,z-flip*.75,3,3,.16,cream)
+ B(j*5,1.65,z-flip*.75+.1,2.3,1.4,.05,'804137',false)
+ for(let k=-2;k<=2;k++)B(j*5+k*.4,1.65,z-flip*.75+.14,.14,.89,.03,'b48863',false)
+ }
  if(variant===0){
+ for(let k=0;k<4;k++)B(j*(4+k*.54),1.18,z+flip*3,.32,.5,.36,k%2?teal:red,false)
+ B(j*2.6,1.42,z+flip*2.43,1.22,.04,.06,dark,false)
  B(j*5,.44,z+flip*2.9,3.3,.88,1.1,wood)
  B(j*5,.9,z+flip*2.9,3.45,.09,1.15,cream,false)
  B(j*2.6,1,z+flip*3,1.2,2,1.1,'d3d4c9')
@@ -156,6 +231,8 @@ for(let s of [-1,1]){
  }else{
  B(j*4.4,.42,z+flip*2,4,.84,.85,wood)
  B(j*4.4,1.29,z+flip*2,1.65,.9,.42,dark)
+ B(j*4.4,1.29,z+flip*1.77,1.4,.68,.06,'58646a',false)
+ for(let k=0;k<5;k++)B(j*(3.25+k*.11),1.12,z+flip*2,.09,.55,.31,k%2?red:teal,false)
  B(j*6.9,.5,z-flip*2,1.7,1,1.4,accent)
  }
  }
@@ -163,4 +240,12 @@ for(let s of [-1,1]){
  end()
  }
 }
-fs.writeFileSync('src/shared/scenes/maps/district.tscn','[gd_scene format=3]\n\n'+resources+nodes.trimEnd()+'\n')
+for(let s of [-1,1]){
+ const roof=node('Roof'+(s+1),'Marker3D','Flags',[18*s,15,16*s])
+ for(let dz of [-1,1])node('RoofSpawn'+serial++,'Marker3D',roof,[0,0,3.8*s+dz*.65])
+}
+for(let s of [-1,1]){
+ const street=node('Service'+(s+1),'Marker3D','Flags',[29*s,0,-23*s])
+ for(let dz of [-1,1])node('Yard'+serial++,'Marker3D',street,[5*s,0,dz])
+}
+fs.writeFileSync('src/shared/scenes/maps/district.tscn','[gd_scene format=3]\n\n[ext_resource type="Shader" path="res://src/shared/maps/weather.gdshader" id="weather"]\n\n'+resources+nodes.trimEnd()+'\n')

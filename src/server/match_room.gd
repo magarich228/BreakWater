@@ -208,6 +208,8 @@ func spawn(id: int, team: int, old: Dictionary = {}, spawn_choice: int = Arena.S
 	var base_yaw := -1.0 if team == 0 else 2.1
 	if not Rules.uses_flags(mode):
 		base_yaw = randf_range(-PI, PI)
+	elif map_id == Arena.DISTRICT:
+		base_yaw = -PI/2 if team == 0 else PI/2
 	elif map_id != 1:
 		base_yaw = 0.0 if team == 0 else PI
 	return {
@@ -381,18 +383,15 @@ func advance() -> void:
 				and not bot_enemy_alive(actor, actor.throw_target, actor.throw_target_life)):
 			actor.throw_at = 0
 			event(8, id, 0, actor.p, Vector3.ZERO)
-		var feet_before: Vector3 = actor.p
 		var impact_speed: float = actor.v
 		if command.is_empty():
 			var held: int = actor.last_keys if tick - actor.last_command_tick <= 3 else 0
 			if actor.mount == 0 and (body_world == null or not actor.down):
-				Arena.move(actor, held & ~Arena.JUMP, actor.yaw)
+				Arena.move(actor, held & ~Arena.JUMP, actor.yaw,broken)
 			else:
 				actor.drive_keys = held
 		else:
 			step_actor(id, actor, command)
-		if map_id == Arena.DISTRICT and absf(absf(actor.p.x)-18.0) >= 7.5 and absf(absf(actor.p.x)-18.0) < 8.5:
-			break_glass(feet_before+Vector3.UP*0.95,actor.p+Vector3.UP*0.95,0.27)
 		if impact_speed < -Arena.FALL_KNOCK_SPEED and actor.v == 0 and not actor.down and not actor.mount and not actor.ladder:
 			var speed: Vector2 = actor.planar
 			var injury := clampi(roundi((impact_speed * impact_speed - Arena.FALL_KNOCK_SPEED * Arena.FALL_KNOCK_SPEED) * 0.39), 1, 100)
@@ -504,6 +503,8 @@ func input_for(id: int, actor: Dictionary) -> Array:
 		var detour := follow_fire_detour(actor)
 		if not detour.is_empty():
 			return detour
+		if map_id == Arena.DISTRICT and tick<actor.get("vault_end",0) and not actor.down and not actor.recover:
+			return [1|Arena.CROUCH,actor.vault_yaw,0.0]
 		var command := bot_avoid_fire(actor, bot_input(id, actor))
 		return bot_hold_stance(actor, command)
 	var inbox: Dictionary = actor.inbox
@@ -524,6 +525,24 @@ func input_for(id: int, actor: Dictionary) -> Array:
 func bot_hold_stance(actor: Dictionary, command: Array) -> Array:
 	if command.is_empty() or actor.mount or actor.ladder or actor.down or actor.recover or command[0] & Arena.PRONE:
 		return command
+	if map_id == Arena.DISTRICT and command[0]&Arena.JUMP:
+		return command
+	if not (command[0] & (15|Arena.RUN|Arena.GRENADE)) and actor.v==0 and tick>=actor.get("prone_check",0):
+		actor.prone_check = tick+120
+		var danger: bool = actor.hp<48 and tick<actor.impact_until
+		var marksman: bool = actor.weapon in Equipment.SNIPERS or actor.weapon == Equipment.MG3
+		if (danger or marksman) and randf()<0.29:
+			var low: Vector3 = actor.p+Vector3.UP*Arena.eye(2)
+			var forward := Arena.direction(command[1],command[2])
+			var sight: Vector3 = low+forward*7.0
+			if not Arena.body_blocked(actor.p,Arena.body_height(2),0.44) and (danger or Arena.world_hit(low,sight).is_equal_approx(sight)):
+				actor.prone_end = tick+randi_range(65,145)
+	if tick<actor.get("prone_end",0):
+		if command[0] & (15|Arena.GRENADE) or (actor.target and actors.has(actor.target) and actor.p.distance_to(actors[actor.target].p)<7.0):
+			actor.prone_end = 0
+		else:
+			command[0] = (command[0]&~Arena.CROUCH)|Arena.PRONE
+			return command
 	var wants_crouch: bool = bool(command[0] & Arena.CROUCH)
 	var crouched: bool = actor.stance == 1
 	if wants_crouch != crouched:
@@ -750,7 +769,7 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	var knocked: bool = actor.down > 0 or actor.recover > 0
 	if actor.mount == 0:
 		if body_world == null or not actor.down:
-			Arena.move(actor, keys, actor.yaw)
+			Arena.move(actor, keys, actor.yaw,broken)
 		if actor.ladder != 0:
 			actor.burst_left = 0
 			actor.fire_held = bool(keys & Arena.FIRE)
@@ -1255,7 +1274,7 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 		var killer: Dictionary = actors.get(source, {})
 		var killer_focus := Arena.sight_position(killer, killer.yaw) if not killer.is_empty() else wounded_at
 		eliminations.append([source, id, killer.get("callsign", ""), actor.callsign, weapon,
-			headshot, killer_focus])
+			headshot, killer_focus,killer.get("team",-1),actor.team])
 	if not enemy:
 		return
 	if members.has(source) and (weapon != Equipment.MOLOTOV or killed):
@@ -1302,7 +1321,8 @@ func throw_grenade(id: int, actor: Dictionary, look: Vector2) -> void:
 
 func break_glass(start: Vector3, finish: Vector3, radius: float) -> void:
 	for pane: AABB in Forest.boxes_between(Arena.District.windows,start,finish,radius):
-		if pane.grow(radius).intersects_segment(start,finish) != null:
+		var original: AABB = Arena.District.panes[Arena.District.by_box[pane]]
+		if original.grow(radius).intersects_segment(start,finish) != null:
 			var index: int = Arena.District.by_box[pane]
 			broken[index >> 3] |= 1 << (index & 7)
 
@@ -2109,6 +2129,11 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 	if actor.mount <= 0 and tick >= actor.impact_after and tick < actor.impact_until:
 		if absf(angle_difference(yaw, actor.impact_heading)) > 0.24:
 			return [Arena.CROUCH, rotate_toward(yaw, actor.impact_heading, 0.066 + actor.reflex * 0.083), move_toward(pitch, 0.0, 0.06)]
+	# A squad assigned to an upper floor should not abandon its stairwell
+	# for every distant shot. Nearby threats and recent hits still take priority.
+	var assault := map_id == Arena.DISTRICT and point.y>position.y+1.0 and posmod(id,4)!=0
+	if assault and not focused and actor.hp>32 and actor.mount==0 and (tick>=actor.heard_until or position.distance_to(actor.heard_location)>6.0):
+		return bot_walk(actor,point,goal_index,true)
 	if actor.mount <= 0 and not focused and tick >= actor.heard_after and tick < actor.heard_until:
 		var heading := rotate_toward(yaw, actor.heard_heading, actor.turn_rate)
 		var distance := position.distance_squared_to(actor.heard_location)
@@ -2199,7 +2224,7 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 					and position.z >= top.z - 3.40 and position.z < top.z + 0.15:
 				actor.ladder_down = true
 				return bot_approach_ladder(actor, top - Vector3.BACK * Arena.LADDER_LANDING, true)
-	if goal_index < locations.size() and position.distance_squared_to(point) < 121.0:
+	if goal_index < locations.size() and position.distance_squared_to(point) < 121.0 and (map_id!=Arena.DISTRICT or absf(position.y-point.y)<1.15):
 		return bot_hold_flag(id, actor, goal_index, point)
 	if map_id in [Arena.DISTRICT,Arena.TRENCH_MAP] or not Rules.uses_flags(mode):
 		return bot_walk(actor, point, goal_index, true)
@@ -2239,6 +2264,13 @@ func bot_objective(id: int, actor: Dictionary, locations: Array) -> int:
 		var under_attack := securing and progress[index] * polarity < 0.87
 		var priority := 31.0 if not securing else (39.0 if under_attack else (-1.0 if posmod(id, 4) == 0 else -13.0))
 		var rank := priority - distance * (0.32 if map_id != 0 else 0.72)
+		if map_id == Arena.DISTRICT:
+			if index in [4,5]:
+				rank += 13.0 if posmod(id,4)==1 else 3.0
+			elif index>=6:
+				rank -= 8.0
+			elif absf(position.x)>10 and signf(position.x)==signf(point.x):
+				rank += 5.0
 		rank -= allied_orders[index] * 13.0
 		rank += 6.0 * sin(id * 2.17 + index * 2.43)
 		if not securing and distance < 3.2:
@@ -2248,6 +2280,8 @@ func bot_objective(id: int, actor: Dictionary, locations: Array) -> int:
 		if rank > best:
 			best = rank
 			selected = index
+	if map_id == Arena.DISTRICT and selected<6 and owners[selected]!=actor.team:
+		actor.objective_check = tick+900+roundi(absf(position.y-locations[selected].y)*100)
 	if actor.objective != selected:
 		actor.objective = selected
 		actor.flanking = false
@@ -2372,6 +2406,29 @@ func bot_hold_flag(id: int, actor: Dictionary, flag: int, point: Vector3) -> Arr
 	heading += sin(float(tick) * 0.016 + id) * 0.17
 	return [0, rotate_toward(actor.yaw, heading, 0.039), move_toward(actor.pitch, 0.0, 0.05)]
 
+func window_step(actor: Dictionary, goal: Vector3) -> Array:
+	var p: Vector3 = actor.p
+	if p.y>0.8 or absf(goal.y)>0.1 or absf(goal.x-p.x)>4.65 or absf(goal.z-p.z)>0.82:
+		return []
+	for box: AABB in Forest.boxes_between(Arena.District.windows,p,goal,0.0):
+		var mid := box.get_center()
+		if mid.y>2 or absf(mid.z-goal.z)>0.1 or (mid.x-p.x)*(mid.x-goal.x)>=0:
+			continue
+		var idx: int = Arena.District.by_box[box]
+		var heading := -signf(goal.x-p.x)*PI/2
+		var yaw := rotate_toward(actor.yaw,heading,0.14)
+		if absf(angle_difference(yaw,heading))>0.06:
+			return [0,yaw,0.0]
+		if not (broken[idx>>3]&(1<<(idx&7))):
+			var button := Arena.SIDEARM if not (slot_mask&1) or ((slot_mask&2) and actor.magazines[actor.loadout[0]]<=0) else 0
+			return [button|(0 if actor.fire_held else Arena.FIRE),heading,-0.06]
+		if absf(mid.x-p.x)>1.25:
+			return [1,heading,0.0]
+		actor.vault_yaw = heading
+		actor.vault_end = tick+37
+		return [1|Arena.JUMP|Arena.CROUCH,heading,0.0]
+	return []
+
 func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) -> Array:
 	var position: Vector3 = actor.p
 	var delta := point - position
@@ -2408,6 +2465,12 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 	actor.path = path
 	if not close and not path.is_empty():
 		delta = path[0] - position
+		if map_id == Arena.DISTRICT:
+			var entry := window_step(actor,path[0])
+			if not entry.is_empty():
+				return entry
+	if map_id == Arena.DISTRICT and position.y<0.25 and (absf(position.x)<10 or absf(position.x)>26):
+		sprint = true
 	var yaw: float = actor.yaw
 	if delta.slide(Vector3.UP).length_squared() < 0.08:
 		return [0, yaw, move_toward(float(actor.pitch), 0.0, 0.05)]
@@ -2417,7 +2480,7 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 	if absf(angle_difference(yaw, heading)) < (0.24 if delta.length_squared() < 4.0 else 0.49):
 		var crouch := bot_needs_crouch(position, Arena.direction(yaw, 0.0), actor.stance == 1)
 		keys = 1 | (Arena.CROUCH if crouch else (Arena.RUN if sprint else 0))
-		if not crouch and absf(delta.y) < 0.23 and absf(float(actor.v)) < 0.12 and (map_id != 0 or position.y < 0.3 or path.is_empty()):
+		if not crouch and (map_id!=Arena.DISTRICT or absf(position.x)<9.7 or absf(position.x)>26.3) and absf(delta.y) < 0.23 and absf(float(actor.v)) < 0.12 and (map_id != 0 or position.y < 0.3 or path.is_empty()):
 			var front := position + Arena.direction(yaw, 0.0) * 0.55
 			if (Arena.horizontal_step(position, front, true, Arena.body_height(0)).is_equal_approx(position)
 					and not Arena.body_blocked(front + Vector3.UP * 0.58, Arena.body_height(0))):

@@ -148,6 +148,10 @@ func run():
 				quit()
 				return
 		if map == Arena.DISTRICT:
+			assert(first.view.flags.size()==8)
+			first.view.show_elimination([id,2,"Игрок","Бот",0,true,Vector3.ZERO,0,1],id)
+			var line: Node = first.view.feed_entries.back()[0]
+			assert(line.get_child(1).get_theme_color("font_color")!=line.get_child(3).get_theme_color("font_color"))
 			var pane: AABB = Arena.District.panes[0]
 			room.break_glass(pane.get_center()-Vector3.RIGHT,pane.get_center()+Vector3.RIGHT,0.07)
 			await until(func():return not second.view.map_root.get_node("Glass").get_child(0).visible,"broken glass")

@@ -32,12 +32,84 @@ const DEFAULT_SERVER_PORT := 28740
 var map_root: Node3D
 var glass_bits := PackedByteArray()
 
+var shatter: AudioStreamWAV
+var daylight_direction: Vector3
+var winter_snow: CPUParticles3D
+var light_step := -1
+
+func district_time(tick: int) -> void:
+	if map_id != Arena.DISTRICT:
+		return
+	var step := floori(tick/15.0)
+	if step == light_step:
+		return
+	light_step = step
+	var night := 0.5-0.5*cos(TAU*float(tick%21600)/21600.0)
+	var sky := map_environment.sky.sky_material as ProceduralSkyMaterial
+	sky.sky_top_color = Color("#544e72").lerp(Color("#101833"),night)
+	sky.sky_horizon_color = Color("#df8f84").lerp(Color("#384664"),night)
+	map_environment.ambient_light_color = Color("#b5bad1").lerp(Color("#8498bb"),night)
+	map_environment.ambient_light_energy = lerpf(0.55,0.42,night)
+	sun.rotation_degrees = Vector3(-17.0-night*12,56+night*24,0)
+	sun.light_energy = lerpf(0.72,0.19,night)
+	sun.light_color = Color("#ffb17a").lerp(Color("#9fb6da"),night)
+	map_environment.fog_enabled = true
+	map_environment.fog_density = 0.009
+	map_environment.fog_light_color = Color("#987e87").lerp(Color("#455270"),night)
+
+func add_snow() -> void:
+	winter_snow = CPUParticles3D.new()
+	winter_snow.amount = 3100
+	winter_snow.lifetime = 10
+	winter_snow.preprocess = 9
+	winter_snow.position.y = 20
+	winter_snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	winter_snow.emission_box_extents = Vector3(44,0.6,44)
+	winter_snow.direction = Vector3(0.14,-1,0.04)
+	winter_snow.spread = 6
+	winter_snow.gravity = Vector3.ZERO
+	winter_snow.initial_velocity_min = 2.2
+	winter_snow.initial_velocity_max = 2.7
+	winter_snow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flake := BoxMesh.new()
+	flake.size = Vector3(0.038,0.057,0.038)
+	var snow := ShaderMaterial.new()
+	snow.shader = Shader.new()
+	snow.shader.code = """
+shader_type spatial;
+render_mode unshaded;
+void vertex(){
+	vec3 p = MODEL_MATRIX[3].xyz;
+	if (p.y < 15.05 && abs(abs(p.x)-18.) < 8.2 && abs(p.z)<24.2) VERTEX *= 0.;
+	if (p.y < 3.2 && abs(p.z)>29.9 && abs(p.z)<36.2 && abs(p.x)<33.) VERTEX *= 0.;
+}
+void fragment(){ ALBEDO=vec3(.69,.73,.77); }
+"""
+	flake.material = snow
+	winter_snow.mesh = flake
+	map_root.add_child(winter_snow)
+
 func sync_glass(bits: PackedByteArray) -> void:
 	if bits == glass_bits:
 		return
 	var panes := map_root.get_node("Glass")
 	for i in panes.get_child_count():
-		panes.get_child(i).visible = not bool(bits[i >> 3] & (1 << (i & 7)))
+		var pane := panes.get_child(i) as MeshInstance3D
+		var intact := not bool(bits[i >> 3] & (1 << (i & 7)))
+		if not intact and pane.visible and not glass_bits.is_empty() and camera.position.distance_to(pane.global_position)<48:
+			var sound := AudioStreamPlayer3D.new()
+			sound.stream = shatter
+			sound.unit_size = 6
+			sound.max_distance = 48
+			sound.pitch_scale = randf_range(0.9,1.08)
+			sound.volume_db = -6
+			sound.bus = world_audio_bus
+			add_child(sound)
+			sound.global_position = pane.global_position
+			spatial_cues(sound,pane.global_position)
+			sound.finished.connect(sound.queue_free)
+			sound.play()
+		pane.visible = intact
 	glass_bits = bits
 
 var map_id := -1
@@ -357,9 +429,14 @@ func load_map(id: int) -> void:
 	full_map.set_map(id)
 	if map_id == id:
 		return
+	if map_id == -1:
+		daylight_direction = sun.rotation
+	sun.rotation = daylight_direction
+	map_environment.ambient_light_color = Color("#d4e4e6")
+	map_environment.ambient_light_energy = 0.55
 	map_id = id
 	var trench := id == Arena.TRENCH_MAP
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if id == 1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if id in [1,Arena.DISTRICT] else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 43.0 if id == 1 else 67.0
 	sun.light_color = Color("#d2d1c7") if trench else Color("#ffdbaf")
 	sun.light_energy = 0.79 if trench else 1.0
@@ -375,6 +452,11 @@ func load_map(id: int) -> void:
 	glass_bits.clear()
 	map_root = Arena.Maps.scenes[id].instantiate()
 	add_child(map_root)
+	if id == Arena.DISTRICT:
+		shatter = AudioStreamWAV.load_from_file("res://audio/glass.wav")
+		add_snow()
+		light_step = -1
+		district_time(0)
 	flags.clear()
 	quad_models.clear()
 	gun_models.clear()
@@ -646,7 +728,7 @@ void fragment() {
 	room_label.add_theme_color_override("font_color", NEUTRAL)
 	bar.add_child(room_label)
 	bar.add_child(scores)
-	for index in range(5):
+	for index in range(8):
 		var indicator := label("")
 		objective_labels.append(indicator)
 		bar.add_child(indicator)
@@ -967,6 +1049,7 @@ func connect_clicked() -> void:
 	get_parent().connect_to_server(address.text.strip_edges(), int(port.value))
 
 func enter_room(token: String, allowed: int, kit: Array, selected_map: int) -> void:
+	glass_bits.clear()
 	load_map(selected_map)
 	menu.hide()
 	hud.show()
@@ -1204,6 +1287,8 @@ func update_hud(actor: Dictionary, score: Vector2i, objectives: Array, winner: i
 		flags[index].material_override.albedo_color = color
 		var indicator := objective_labels[index]
 		indicator.text = "%s %02d%%" % [char(65 + index), roundi(absf(objective[1]) * 100)]
+		if map_id == Arena.DISTRICT:
+			indicator.text = char(65+index) if absf(objective[1]) in [0.0,1.0] else indicator.text
 		indicator.modulate = color
 
 func update_weapon_label(actor: Dictionary) -> void:
@@ -2526,23 +2611,29 @@ func show_elimination(entry: Array, own: int) -> void:
 	var by: String = entry[2]
 	var victim: String = entry[3]
 	var tool: String = Equipment.NAMES[entry[4]] if entry[4] >= 0 and entry[4] < Equipment.NAMES.size() else ""
-	var line := ""
-	if by.is_empty() or entry[0] == entry[1]:
-		line = "%s погиб" % victim
-	else:
-		line = "%s  ›  %s" % [by, victim]
-		if not tool.is_empty():
-			line += "   [%s]" % tool
-		if entry[5]:
-			line += "  •  В голову"
-	var caption := label(line)
+	var caption := HBoxContainer.new()
+	caption.alignment = BoxContainer.ALIGNMENT_END
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	caption.add_theme_font_size_override("font_size", 16)
-	caption.add_theme_color_override("font_outline_color", Color(0.035, 0.045, 0.05, 0.9))
-	caption.add_theme_constant_override("outline_size", 3)
+	var parts := []
+	if by.is_empty() or entry[0] == entry[1]:
+		parts = [[victim,entry[8]],["погиб",-1]]
+	else:
+		parts = [[by,entry[7]],[" › ",-1],[victim,entry[8]]]
+		if not tool.is_empty():
+			parts.append([" ["+tool+"]",-1])
+		if entry[5]:
+			parts.append([" • В голову",-1])
 	if local_event:
-		caption.add_theme_color_override("font_color", Color("#ffe4b2"))
+		parts.push_front(["★ ",-1])
+	for part in parts:
+		var piece := label(part[0])
+		var color := Color("#ffe4b2") if local_event else Color.WHITE
+		if part[1] in [0,1] and match_mode != Rules.DEATHMATCH:
+			color = TEAM_COLORS[part[1]].lightened(0.18)
+		piece.add_theme_font_size_override("font_size",16)
+		piece.add_theme_color_override("font_color",color)
+		piece.add_theme_constant_override("outline_size",3)
+		caption.add_child(piece)
 	kill_feed.add_child(caption)
 	feed_entries.append([caption, 5.8])
 	if feed_entries.size() > 5:

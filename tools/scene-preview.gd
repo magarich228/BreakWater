@@ -19,6 +19,9 @@ func run():
 			view.camera.look_at(Vector3(-3,6,-6))
 		soldier.hide()
 		await capture("map"+str(id))
+		if id == Arena.DISTRICT:
+			view.district_time(10800)
+			await capture("winter-night")
 	view.load_map(0)
 	soldier.show()
 	var actor := {p=Vector3(19,0,5),v=0.0,planar=Vector2.ZERO,stance=0,sprint=false,air_tuck=false,lean=0.0,mount=0,pitch=0.0,weapon=0,ammo=30,equip_remaining=0,reload=false,reload_remaining=0,cycle_remaining=0,shots_fired=0}

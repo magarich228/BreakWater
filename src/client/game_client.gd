@@ -368,6 +368,7 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 		if read.get_available_bytes() < size:
 			return
 		view.sync_glass(read.get_data(size)[1])
+		view.district_time(tick)
 	if read.get_available_bytes()>0:
 		var bodies := mini(read.get_u8(),floori(read.get_available_bytes()/74.0))
 		for _body in bodies:
@@ -737,7 +738,7 @@ func simulate_input(keys: int, heading: float) -> void:
 		Vehicle.step(local_quad, keys)
 		local.p = Vehicle.seat(local_quad, false)
 	elif local.mount == 0:
-		Arena.move(local, keys, heading)
+		Arena.move(local, keys, heading,view.glass_bits)
 
 func _process(delta: float) -> void:
 	view.refresh_fps(delta)

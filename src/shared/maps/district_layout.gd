@@ -2,7 +2,7 @@ extends RefCounted
 
 const Hull = preload("res://src/shared/maps/map_hull.gd")
 const LIMIT := 44.0
-const BASE_NAMES := ["Запад · 2", "Запад · 4", "Восток · 2", "Восток · 4"]
+const BASE_NAMES := ["Запад · 2", "Запад · 4", "Восток · 2", "Восток · 4", "Крыша З", "Крыша В", "Гаражи З", "Гаражи В"]
 static var FLAGS: Array[Vector3] = []
 static var mounts: Array[Vector3] = []
 static var stairs := []
@@ -46,6 +46,16 @@ static func trace(start: Vector3, finish: Vector3, radius: float) -> Vector3:
 		cell[axis] += step[axis]
 		next[axis] += stride[axis]
 	return closest
+
+static func blocked(at: Vector3,height: float,broken: PackedByteArray) -> bool:
+	var key := Vector2i(floori(at.x/6),floori(at.z/6))
+	for pane: AABB in windows.get(key,[]):
+		var idx: int = by_box[pane]
+		if broken.size()>(idx>>3) and broken[idx>>3] & (1<<(idx&7)):
+			continue
+		if panes[idx].grow(0.28).intersects_segment(at,at+Vector3.UP*height)!=null:
+			return true
+	return false
 
 static func index_box(box: AABB) -> void:
 	if box.size.x >= 3 and box.size.z >= 4 and is_equal_approx(box.size.y,0.2):

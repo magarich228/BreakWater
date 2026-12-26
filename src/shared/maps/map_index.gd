@@ -26,7 +26,8 @@ static func ensure(id: int) -> void:
 			var box := world_pose(pane) * pane.mesh.get_aabb()
 			D.by_box[box] = D.panes.size()
 			D.panes.append(box)
-			F.index_box(D.windows,box)
+			F.index_box(D.windows,box.grow(0.3))
+			D.by_box[box.grow(0.3)] = D.by_box[box]
 	if id == 1:
 		for path: Path3D in root.get_node("Roads").get_children():
 			var road := []

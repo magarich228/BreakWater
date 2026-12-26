@@ -121,7 +121,12 @@ static func build_ground() -> AStar3D:
 			if Arena.body_blocked(at, Arena.CROUCH_HEIGHT):
 				continue
 			var id := nav.get_available_point_id()
-			nav.add_point(id, at)
+			var cost := 1.0
+			if Arena.map_id == Arena.DISTRICT:
+				var exposed := absf(at.x)<9.9 or absf(at.x)>26.2 or absf(at.z)>24
+				if exposed:
+					cost = 1.15 if absf(at.z)>30 or absf(at.x)>34 else 1.72
+			nav.add_point(id, at,cost)
 			tiles[Vector2i(x, z)] = id
 	for tile: Vector2i in tiles:
 		for offset: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1, 1), Vector2i(-1, 1)]:
@@ -132,6 +137,24 @@ static func build_ground() -> AStar3D:
 			var b := nav.get_point_position(tiles[next])
 			if absf(a.y - b.y) <= 1.25 and clear_walk(a, b, Arena.CROUCH_HEIGHT):
 				nav.connect_points(tiles[tile], tiles[next])
+	if Arena.map_id == Arena.DISTRICT:
+		# Only add window links with walkable staging areas on both sides.
+		for box: AABB in Arena.District.panes:
+			var center := box.get_center()
+			if center.y>2.0:
+				continue
+			var tile := Vector2i(roundi(center.x/2),roundi(center.z/2))
+			var left := tile-Vector2i.RIGHT
+			var right := tile+Vector2i.RIGHT
+			if not tiles.has(left) or not tiles.has(right):
+				continue
+			var clear := true
+			for i in range(-4,5):
+				var at := Vector3(center.x+i*0.4,0.75,center.z)
+				if Arena.body_blocked(at,Arena.CROUCH_HEIGHT):
+					clear = false
+			if clear:
+				nav.connect_points(tiles[left],tiles[right])
 	if Arena.map_id in [1,Arena.DISTRICT]:
 		link_buildings(nav,Arena.Forest if Arena.map_id == 1 else Arena.District)
 	return nav

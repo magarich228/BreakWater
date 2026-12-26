@@ -29,6 +29,11 @@ static func velocity(yaw: float, pitch: float, movement: Vector2, weapon: int = 
 	elif weapon == Equipment.FLASH:
 		speed = 24.0
 		lift = 5.2
+	if weapon in Equipment.HAND_GRENADES:
+		# A small angular correction fades at vertical aim. No fixed upward kick.
+		var strength := 0.65 if medium else (0.30 if short else 1.0)
+		var tilt := deg_to_rad(5.0)*(1.0-absf(pitch)/(PI*0.5))
+		return Arena.direction(yaw,pitch+tilt)*speed*strength + Vector3(movement.x,clampf(vertical,-5,6),movement.y)*0.95
 	if medium:
 		speed *= 0.65
 		lift *= 0.72

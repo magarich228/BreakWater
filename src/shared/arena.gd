@@ -9,7 +9,7 @@ const DISTRICT := 3
 const District = preload("res://src/shared/maps/district_layout.gd")
 const TRENCH_MAP := 2
 const MAP_NAMES := ["Недострой", "Сосновый рубеж", "Серая линия", "Микрорайон"]
-const LOBBY_PROTOCOL := 840
+const LOBBY_PROTOCOL := 850
 const INPUT_BYTES := 14
 const MAX_ACTORS := 32
 const MAX_BOTS := MAX_ACTORS - 1
@@ -348,7 +348,7 @@ static func surface_normal(at: Vector3, travel: Vector3, radius: float = 0.0) ->
 			ground(at.x, at.z - 0.12) - ground(at.x, at.z + 0.12)).normalized()
 	return best
 
-static func move(state: Dictionary, keys: int, yaw: float) -> void:
+static func move(state: Dictionary, keys: int, yaw: float, broken := PackedByteArray()) -> void:
 	var p: Vector3 = state.p
 	var knocked: bool = state.down > 0
 	var recovering: bool = state.recover > 0
@@ -434,11 +434,16 @@ static func move(state: Dictionary, keys: int, yaw: float) -> void:
 	var border := bounds()
 	var requested_x := clampf(p.x + (planar.x + drift.x) * TICK, -border, border)
 	var next := horizontal_step(p, Vector3(requested_x, p.y, p.z), can_step, height)
+	if map_id == DISTRICT and District.blocked(next,height,broken):
+		next = p
 	if not is_equal_approx(requested_x, next.x):
 		planar.x = 0.0
 		drift.x = 0.0
 	var requested_z := clampf(p.z + (planar.y + drift.y) * TICK, -border, border)
+	var before_z := next
 	next = horizontal_step(next, Vector3(next.x, next.y, requested_z), can_step, height)
+	if map_id == DISTRICT and District.blocked(next,height,broken):
+		next = before_z
 	if not is_equal_approx(requested_z, next.z):
 		planar.y = 0.0
 		drift.y = 0.0
