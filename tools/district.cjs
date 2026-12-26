@@ -18,6 +18,11 @@ node('Microdistrict','Node3D','')
 for(let n of ['Spawns','Flags','Stairs','Mounts','Ladders','Glass'])node(n)
 const paint=c=>res('ShaderMaterial','shader = ExtResource("weather")\nshader_parameter/tint = Color('+c.match(/../g).map(x=>parseInt(x,16)/255)+',1)')
 const mat=c=>res('StandardMaterial3D','albedo_color = Color('+c.match(/../g).map(x=>parseInt(x,16)/255)+ (c.length===6?',1)':')\ntransparency = 1\ncull_mode = 2'))
+let violetLightCount=0
+function violetLight(at){
+ node('VioletLight'+violetLightCount++,'OmniLight3D','.',at,
+  'light_color = Color(0.59,0.16,1,1)\nlight_energy = 1.65\nomni_range = 3.8\nomni_attenuation = 1.65')
+}
 let group, batches
 function begin(n){group=node(n,'StaticBody3D','.',[0,0,0],'collision_layer = 2');batches={}}
 function end(){
@@ -38,6 +43,7 @@ function beam(a,b,w,c){
 }
 begin('District')
 box(0,-.25,0,88,.5,88,'797460')
+box(0,-.53,0,160,1,160,'77736c',false)
 for(let s of [-1,1]){
  box(44*s,1.6,0,.4,3.2,88,grey)
  box(0,1.6,44*s,88,3.2,.4,grey)
@@ -60,21 +66,45 @@ for(let s of [-1,1]){
  // Garage rows with alternating open bays, shelves, tools and spare tyres.
  for(let x=-30;x<=30;x+=6){
  const c=[teal,red,'686c59','706c65'][(x+30)/6%4]
- box(x,1.45,s*36,6,2.9,.18,grey)
- for(let j of [-1,1])box(x+j*2.9,1.45,s*33,.18,2.9,6,c)
+ const through=x===0||x===24*s
+ if(through){
+ box(x-1.85,1.46,s*36,2.34,2.92,.21,grey);box(x+1.85,1.46,s*36,2.34,2.92,.21,grey)
+ box(x,2.64,s*36,1.38,.58,.21,grey)
+ }else box(x,1.46,s*36,6.04,2.92,.21,grey)
+ for(let j of [-1,1]){
+ const wall=x+j*3
+ if(Math.abs(wall)===9){
+ box(wall,1.45,s*30.9,.22,2.9,1.9,c);box(wall,1.45,s*35.1,.22,2.9,1.9,c)
+ box(wall,2.65,s*33,.22,.52,2.38,c)
+ }else box(wall,1.46,s*33,.22,2.92,6.22,c)
+ }
  box(x,3,s*33,6,.22,6.25,dark)
- if(x%12){
+ if(x%12&&x!==6*s&&x!==-6*s){
  box(x,1.44,s*30,5.7,2.88,.18,c)
  for(let k=-2;k<=2;k++)box(x+k*1.35,1.4,s*29.88,.07,2.8,.1,dark,false)
  box(x+.26,1.32,s*29.86,.42,.12,.08,grey,false)
  }else{
- box(x,1.5,s*30,1.45,3,.2,c)
- box(x-1.6,.47,s*35,2,.94,1.1,wood)
+ box(x-2.25,1.46,s*30,1.45,2.92,.22,c)
+ if(x===0){
+ box(x-1.8,.47,s*34.7,1.55,.94,1.15,wood)
+ box(x-1.9,1.11,s*34.72,.59,.31,.41,red,false)
+ }else if(x*s>0){
+ box(x-1.85,.49,s*34.3,1.0,.98,2.15,teal)
+ for(let k=0;k<3;k++)box(x-1.85,1.04,s*(33.7+k*.59),.31,.17,.42,grey,false)
+ }else{
+ box(x-.8,.57,s*34.02,1.78,.74,2.8,'79644d');box(x-.8,1.19,s*34.4,1.72,.57,1.34,dark)
+ box(x-.78,1.5,s*34.4,1.72,.1,1.4,'79644d',false)
+ }
  for(let k=0;k<6;k++)box(x-2.2+k*.26,1.28,s*35.8,.07,.45,.12,k%2?dark:red,false)
  for(let k=0;k<3;k++)box(x+1.86,.22+k*.43,s*34,1,.41,1,'262527')
  box(x+1.7,1.8,s*35.6,2,.1,.6,wood)
  for(let k=0;k<4;k++)box(x+1.2+k*.35,2.05,s*35.6,.27,.39,.33,k%2?teal:cream,false)
  }
+ }
+ for(let x of [-27,-15,-3,9,21,32,39]){
+ const z=s*(Math.abs(x)%4<2?40.6:38.2)
+ box(x,.95,z,.7,1.9,4.0,grey)
+ box(x+1.5,.51,z,2.45,1.02,1.04,teal)
  }
  for(let z=-39;z<=39;z+=6){
  let x=s*(Math.abs(z)<14?43:38+Math.sin(z)*3)
@@ -99,13 +129,30 @@ for(let s of [-1,1]){
  for(let k=0;k<9;k++){
  let x=k*13-52,h=14+6*Math.cos(k)
  box(x,h/2,62*s,12,h,10,'535862',false)
- for(let i=2;i<h;i+=3)for(let j=-4;j<=4;j+=2)box(x+j,i,56.9*s,1.3,1.4,.13,(i+j+k)%7?'303743':'ffbd66',false)
+ for(let i=2;i<h;i+=3)for(let j=-4;j<=4;j+=2)box(x+j,i,56.9*s,1.3,1.4,.13,(i+j+k*2+s)%23===0?'c64eff':(i+j+k)%7?'303743':'ffbd66',false)
  }
  for(let x of [6,31]){
  box(x*s,.012,0,6,.024,65,'494748',false)
  for(let i=0;i<42;i++)box(x*s+Math.sin(i*53)*2,.03,i*1.5-31,.25+(i%5)*.24,.014,.28+i%3*.23,i%3?dark:'605b52',false)
  for(let z of [-25,-16,-6,9,21]){
  let a=x*s+(z%3)*.65,b=z+s*2,c=[teal,cream,red,'344154'][Math.abs(z)%4]
+ if((x===6 && z===-16)||(x===31&&z===9)){
+ const cab=x===6?'ae8651':'6c8489', cargo=x===6?cab:'b6af9d'
+ box(a,.65,b,1.95,.76,5.25,dark)
+ box(a,1.43,b+.72,1.99,1.63,3.55,cargo)
+ box(a,1.4,b-1.66,1.92,1.36,1.26,cab)
+ box(a,1.05,b-2.35,1.95,.49,.32,cab)
+ box(a,1.64,b-2.298,1.65,.55,.033,'36434a',false)
+ box(a,.69,b-2.633,1.95,.23,.09,dark,false)
+ box(a,1.17,b+2.49,.045,1.15,.048,dark,false)
+ for(let j of [-1,1]){
+ box(a+j*.967,1.62,b-1.64,.045,.58,.86,'36434a',false)
+ box(a+j*.71,1.005,b-2.526,.38,.175,.038,cream,false)
+ box(a+j*.78,.94,b+2.515,.2,.29,.05,red,false)
+ for(let k of [-1,1])box(a+j*.92,.335,b+k*1.63,.32,.67,.67,'232326',false)
+ }
+ continue
+ }
  box(a,.58,b,1.85,.68,4.35,c);box(a,1.2,b,1.7,.58,2.34,'293841')
  box(a,1.52,b,1.78,.09,2.42,c,false)
  for(let j of [-1,1]){
@@ -149,6 +196,7 @@ for(let s of [-1,1]){
  }
  for(let f=0;f<=5;f++){
  begin((s<0?'West':'East')+f)
+ if(f<5 && f%2===0)for(let z of [-19,0,19])node('HallLight'+serial++,'OmniLight3D','.',[X(0),f*3+2.63,z],'light_color = Color(1,0.82,0.59,1)\nlight_energy = 0.53\nomni_range = 4.5')
  let Y=f*3
  function B(u,y,z,...args){box(X(u),Y+y,z,...args)}
  if(f){
@@ -176,7 +224,10 @@ for(let s of [-1,1]){
  for(let j of [-1,1])B(-8.88,1.35,z+j*1.74,1.9,2.7,.12,grey)
  B(-9.75,.48,z,.13,.96,3.48,accent)
  for(let j of [-1,0,1])B(-9.75,1.82,z+j*.96,.14,1.72,.055,cream,false)
- node('Balcony'+serial++,'MeshInstance3D','Glass',[X(-9.75),Y+1.82,z],'cast_shadow = 0\nmesh = '+res('BoxMesh','size = Vector3(0.04,1.72,3.42)\nmaterial = '+mat('72868f70')))
+ const violet = (s<0 && f===2 && z===-2) || (s>0 && f===3 && z===14)
+ if(violet)violetLight([X(-9.02),Y+2.1,z])
+ const balconyMesh = res('BoxMesh','size = Vector3(0.04,1.72,3.42)\nmaterial = '+mat('bac3cb32'))
+ node('Balcony'+serial++,'MeshInstance3D','Glass',[X(-9.75),Y+1.82,z],'cast_shadow = 0\nmesh = '+balconyMesh)
  continue
  }
  B(u+Math.sign(u)*.15,1.5,z+1.3,.04,3,.05,'414342',false)
@@ -184,7 +235,10 @@ for(let s of [-1,1]){
  B(u,.36,z,.28,.72,2.48,grey)
  B(u,.71,z,.44,.07,2.58,cream,false)
  B(u,1.47,z+.62,.09,1.5,.06,cream,false)
- node('Pane'+serial++,'MeshInstance3D','Glass',[X(u),Y+1.47,z],'cast_shadow = 0\nmesh = '+res('BoxMesh','size = Vector3(0.04,1.5,2.48)\nmaterial = '+mat('76b0c844')))
+ const violet = u>0 && ((s<0 && f===3 && z===6) || (s>0 && f===2 && z===-10))
+ if(violet)violetLight([X(u-0.8),Y+1.92,z])
+ const paneMesh = res('BoxMesh','size = Vector3(0.04,1.5,2.48)\nmaterial = '+mat('bac3cb20'))
+ node('Pane'+serial++,'MeshInstance3D','Glass',[X(u),Y+1.47,z],'cast_shadow = 0\nmesh = '+paneMesh)
 
  }
  }
@@ -204,7 +258,7 @@ for(let s of [-1,1]){
  }
  // Painted lower strip and mailboxes on the stairwell side.
  for(let j of [-1,1])B(4.5,.57,z+j*1.91,7,1.14,.03,'456053',false)
- if(!f)for(let k=0;k<6;k++)B(1.8,1.3,z-2.36+k*.38,.24,.31,.32,'77796c',false)
+ if(!f)for(let k=0;k<6;k++)B(1.58+k*.36,1.12,z-2.13,.32,.28,.12,'77796c',false)
  }
  // Offset cross walls break up the long centre corridor.
  if(f>0&&f!=2)for(let z of (f%2?[-8,2,16]:[-16,-3,8])){
@@ -213,8 +267,8 @@ for(let s of [-1,1]){
  for(let k=0;k<4;k++)B(side*.87,.28+k*.52,z+.15,1.24,.43,.08,'5e473b',false)
  }
  for(let z of [-16,-8,0,8,16]){
- B(-5,1.5,z,6,3,.16,cream)
- if(Math.abs(z)!==8)B(5,1.5,z,6,3,.16,cream)
+ B(-5,1.5,z,6.85,3,.18,cream)
+ if(Math.abs(z)!==8)B(4.85,1.5,z,6.6,3,.18,cream)
  }
  for(let z of [-20,-12,-4,4,12,20]){
  const flip=((f+z/8+s)>2)?1:-1

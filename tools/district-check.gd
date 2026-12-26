@@ -76,6 +76,12 @@ func _initialize():
 	var goal := Vector3(12,0,10)
 	var path := Room.Navigation.path(bot.p,goal)
 	print("window path ",path)
+	for side in [-1,1]:
+		var entry := Vector3(0,1.05,29*side)
+		var exit := Vector3(0,1.05,37.5*side)
+		assert(Arena.world_hit(entry,exit).is_equal_approx(exit))
+		var far := Vector3(35,1.55,40.5*side)
+		assert(not Arena.world_hit(Vector3(-35,1.55,40.5*side),far).is_equal_approx(far))
 	assert(path.size()==2)
 	for i in 100:
 		room.tick += 1

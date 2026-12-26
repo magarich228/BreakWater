@@ -497,8 +497,11 @@ func input_for(id: int, actor: Dictionary) -> Array:
 		var detour := follow_fire_detour(actor)
 		if not detour.is_empty():
 			return detour
-		if map_id == Arena.DISTRICT and tick<actor.get("vault_end",0) and not actor.down and not actor.recover:
-			return [1|Arena.CROUCH,actor.vault_yaw,0.0]
+		if tick<actor.get("vault_end",0) and not actor.down and not actor.recover:
+			var heading: float = actor.vault_yaw
+			var target: Vector3 = actor.get("vault_target",Vector3.INF)
+			var forward := not target.is_finite() or (target-Vector3(actor.p)).dot(Arena.direction(heading,0))>0.13
+			return [(1 if forward else 0)|Arena.CROUCH,heading,0.0]
 		var command := bot_avoid_fire(actor, bot_input(id, actor))
 		return bot_hold_stance(actor, command)
 	var inbox: Dictionary = actor.inbox
@@ -2436,6 +2439,7 @@ func window_step(actor: Dictionary, goal: Vector3) -> Array:
 		if absf(mid.x-p.x)>1.25:
 			return [1,heading,0.0]
 		actor.vault_yaw = heading
+		actor.erase("vault_target")
 		actor.vault_end = tick+37
 		return [1|Arena.JUMP|Arena.CROUCH,heading,0.0]
 	return []
@@ -2480,6 +2484,25 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 			var entry := window_step(actor,path[0])
 			if not entry.is_empty():
 				return entry
+		for link: Array in Navigation.jump_links.get(map_id,{}).get(path[0],[]):
+			if position.distance_squared_to(link[0])>0.68 and position.distance_squared_to(link[1])>0.42:
+				continue
+			var jump: Array = actor.get("nav_jump_plan",[])
+			if jump.is_empty() or jump[0]!=path[0] or jump[1]!=actor.weapon:
+				var plan := Navigation.find_jump(link[0],path[0],actor.weapon)
+				if plan.is_empty():
+					continue
+				jump = [path[0],actor.weapon,plan[0],plan[1]]
+				actor.nav_jump_plan = jump
+			var launch: Vector3 = jump[2]
+			if position.distance_squared_to(launch)>0.0016:
+				var approach := launch-position
+				return [1|Arena.CROUCH,atan2(-approach.x,-approach.z),0.0]
+			var heading := atan2(launch.x-path[0].x,launch.z-path[0].z)
+			actor.vault_yaw = heading
+			actor.vault_target = path[0]
+			actor.vault_end = tick+int(jump[3])+3
+			return [1|Arena.JUMP|Arena.CROUCH,heading,0.0]
 	if map_id == Arena.DISTRICT and position.y<0.25 and (absf(position.x)<10 or absf(position.x)>26):
 		sprint = true
 	var yaw: float = actor.yaw

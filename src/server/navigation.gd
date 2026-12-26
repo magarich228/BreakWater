@@ -6,6 +6,7 @@ const StairGeometry = preload("res://src/shared/maps/stair_geometry.gd")
 const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const GRID_LIMIT := int(Layout.LIMIT)
 const LEVELS := [0.0, 3.0, 6.0]
+static var jump_links := {}
 static var graphs: Dictionary = {}
 static var driving_graphs: Dictionary = {}
 static var walkable_regions: Dictionary[int, PackedVector3Array] = {}
@@ -137,24 +138,14 @@ static func build_ground() -> AStar3D:
 			var b := nav.get_point_position(tiles[next])
 			if absf(a.y - b.y) <= 1.25 and clear_walk(a, b, Arena.CROUCH_HEIGHT):
 				nav.connect_points(tiles[tile], tiles[next])
-	if Arena.map_id == Arena.DISTRICT:
-		# Only add window links with walkable staging areas on both sides.
-		for box: AABB in Arena.District.panes:
-			var center := box.get_center()
-			if center.y>2.0:
-				continue
-			var tile := Vector2i(roundi(center.x/2),roundi(center.z/2))
-			var left := tile-Vector2i.RIGHT
-			var right := tile+Vector2i.RIGHT
-			if not tiles.has(left) or not tiles.has(right):
-				continue
-			var clear := true
-			for i in range(-4,5):
-				var at := Vector3(center.x+i*0.4,0.75,center.z)
-				if Arena.body_blocked(at,Arena.CROUCH_HEIGHT):
-					clear = false
-			if clear:
-				nav.connect_points(tiles[left],tiles[right])
+			elif offset.x==0 or offset.y==0:
+				connect_jump(nav,tiles[tile],tiles[next])
+	for tile: Vector2i in tiles:
+		for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
+			var end := tile+direction*2
+			if tiles.has(end) and (not tiles.has(tile+direction)
+					or not nav.are_points_connected(tiles[tile],tiles[tile+direction])):
+				connect_jump(nav,tiles[tile],tiles[end])
 	if Arena.map_id in [1,Arena.DISTRICT]:
 		link_buildings(nav,Arena.Forest if Arena.map_id == 1 else Arena.District)
 	if Arena.map_id == Arena.DISTRICT:
@@ -190,6 +181,11 @@ static func link_buildings(nav: AStar3D, layout: Script) -> void:
 			var other: int = floors[key + offset]
 			if clear_walk(nav.get_point_position(id), nav.get_point_position(other), Arena.CROUCH_HEIGHT):
 				nav.connect_points(id, other)
+			else:
+				connect_jump(nav,id,other)
+		for offset: Vector3i in [Vector3i(2,0,0),Vector3i(0,0,2)]:
+			if floors.has(key+offset) and not floors.has(key+offset/2):
+				connect_jump(nav,id,floors[key+offset])
 	for flight: Array in layout.stairs:
 		var start: Vector3 = flight[0]
 		var finish: Vector3 = flight[1]
@@ -251,9 +247,69 @@ static func build() -> AStar3D:
 				var b := nav.get_point_position(tiles[neighbor])
 				if short_walk(a, b, Arena.CROUCH_HEIGHT):
 					nav.connect_points(tiles[tile], tiles[neighbor])
+				elif offset.x==0 or offset.z==0:
+					connect_jump(nav,tiles[tile],tiles[neighbor])
+			for offset: Vector3i in [Vector3i(2,0,0),Vector3i(0,0,2)]:
+				if tiles.has(tile+offset) and not tiles.has(tile+offset/2):
+					connect_jump(nav,tiles[tile],tiles[tile+offset])
 	for flight: Array in Layout.stairs:
 		link_stairs(nav, tiles, flight[0], flight[1])
 	return nav
+
+static func connect_jump(nav: AStar3D, first: int, second: int) -> void:
+	for pair in [[first,second],[second,first]]:
+		if nav.are_points_connected(pair[0],pair[1],false):
+			continue
+		var start := nav.get_point_position(pair[0])
+		var finish := nav.get_point_position(pair[1])
+		var launch := find_jump(start,finish)
+		if launch.is_empty():
+			continue
+		var links: Dictionary = jump_links.get_or_add(Arena.map_id,{})
+		links.get_or_add(finish,[]).append([start,launch[0],launch[1]])
+		nav.connect_points(pair[0],pair[1],false)
+
+static func find_jump(start: Vector3, finish: Vector3, weapon := 0) -> Array:
+	var offset := (finish-start).slide(Vector3.UP)
+	if absf(finish.y-start.y)>0.85 or offset.length_squared()>16.1 or offset.length_squared()<0.5:
+		return []
+	var direction := offset.normalized()
+	var lip := Vector3.INF
+	for index in range(1,ceili(offset.length()*5)):
+		var at := start + direction*index*0.2
+		if Arena.body_blocked(at,Arena.CROUCH_HEIGHT):
+			lip = at
+			break
+	if not lip.is_finite() or Arena.body_blocked(lip+Vector3.UP*0.94,Arena.CROUCH_HEIGHT) and Arena.body_blocked(lip+Vector3.UP*0.67,Arena.CROUCH_HEIGHT):
+		return []
+	var yaw := atan2(-direction.x,-direction.z)
+	for runup in [0.18,0.34,0.55,0.83,1.08,1.32]:
+		var launch: Vector3 = lip - direction*runup
+		if (launch-start).dot(direction)<-0.1:
+			continue
+		launch.y = Arena.floor_height(launch,start.y+Arena.STEP_HEIGHT)
+		if not short_walk(start,launch,Arena.CROUCH_HEIGHT) or Arena.body_blocked(launch,Arena.CROUCH_HEIGHT):
+			continue
+		var frames := simulate_jump(launch,finish,yaw,true,weapon)
+		if frames>0:
+			return [launch,frames]
+	return []
+
+static func simulate_jump(launch: Vector3, finish: Vector3, yaw: float, crouch: bool = true, weapon := 0) -> int:
+	var trial := {p=launch, v=0.0, down=0, recover=0, stance=0, planar=Vector2.ZERO, drift=Vector2.ZERO,
+		weapon=weapon, reload=0, raise_ticks=0, lean=0.0}
+	var direction := Arena.direction(yaw,0)
+	var glass := PackedByteArray()
+	if Arena.map_id==Arena.DISTRICT:
+		glass.resize(ceili(Arena.District.panes.size()/8.0))
+		glass.fill(255)
+	for frame in 67:
+		var ahead := (finish-Vector3(trial.p)).dot(direction)
+		var keys := (1 if ahead>0.13 else 0)|(Arena.CROUCH if crouch else 0)
+		Arena.move(trial,keys|(Arena.JUMP if frame==0 else 0),yaw,glass)
+		if frame>8 and Arena.grounded_at(trial.p,trial.v) and trial.p.distance_squared_to(finish)<0.32:
+			return frame+1
+	return 0
 
 static func clear_walk(a: Vector3, b: Vector3, height: float = Arena.STANDING_HEIGHT) -> bool:
 	if Arena.map_id == Arena.TRENCH_MAP:

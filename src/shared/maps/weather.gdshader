@@ -36,5 +36,6 @@ void fragment(){
  }
  ALBEDO=base;
  ROUGHNESS=.89;
+ if(tint.r>.75 && tint.b>.95 && tint.g<.35) EMISSION=vec3(.62,.085,1.1);
  if(tint.r>.99 && tint.b<.2) EMISSION=vec3(3.,1.4,.42);
 }
