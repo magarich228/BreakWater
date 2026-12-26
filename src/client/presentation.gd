@@ -2311,7 +2311,7 @@ func smoke_cloud(at: Vector3) -> void:
 
 func projectile_fired(id: int, shooter: int, own: bool, weapon: int, from: Vector3, velocity: Vector3,
 		age: float, command: int) -> void:
-	if own and confirm_projectile(id, command, shooter, weapon, velocity):
+	if own and confirm_projectile(id, command, shooter, weapon, from, velocity):
 		return
 	if not own:
 		play_gun(weapon, from, false)
@@ -2346,24 +2346,20 @@ func advance_tracer(from: Vector3, velocity: Vector3, weapon: int, age: float, c
 		elapsed += dt
 	return [from, velocity]
 
-func confirm_projectile(id: int, command: int, shooter: int, weapon: int, velocity: Vector3) -> bool:
-	var matched := 0
-	var closest := 4
-	for predicted: int in predicted_shots:
-		var error := absi(predicted - command)
-		if predicted_shots[predicted][0] == weapon and error < closest:
-			closest = error
-			matched = predicted
-	if matched == 0:
+func confirm_projectile(id: int, command: int, shooter: int, weapon: int, from: Vector3, velocity: Vector3) -> bool:
+	if not predicted_shots.has(command) or predicted_shots[command][0] != weapon:
 		return false
-	predicted_shots.erase(matched)
+	predicted_shots.erase(command)
 	for index in range(Equipment.PELLET_COUNT if weapon in Equipment.SHOTGUNS else 1):
-		var predicted_id := -matched * 16 + index
+		var predicted_id := -command * 16 + index
 		if projectiles.has(predicted_id):
 			var item: Array = projectiles[predicted_id]
 			projectiles.erase(predicted_id)
 			var launch := Equipment.pellet_velocity(weapon, velocity, shooter, command, index, id)
-			item[1] = advance_tracer(Vector3.ZERO, launch, weapon, item[5], false)[1] if weapon == Equipment.LAUNCHER else launch
+			var state := advance_tracer(from, launch, weapon, item[5])
+			if item[0].position.distance_squared_to(state[0]) > 0.0025:
+				item[0].position = state[0]
+			item[1] = state[1]
 			projectiles[id * 16 + index] = item
 	return true
 
@@ -2675,9 +2671,9 @@ func make_muzzle_flare() -> void:
 	flare_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flare_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-func local_fire(weapon: int, command: int, actor: Dictionary, yaw: float, pitch: float) -> void:
+func local_fire(weapon: int, command: int, actor: Dictionary, yaw: float, pitch: float, view_yaw := INF) -> void:
 	var tip := Equipment.tip(weapon)
-	var eye_position := Arena.sight_position(actor, yaw)
+	var eye_position := Arena.sight_position(actor, view_yaw if is_finite(view_yaw) else yaw)
 	var velocity := Arena.direction(yaw, pitch) * float(Equipment.SPEED[weapon])
 	predicted_shots[command] = [weapon, Time.get_ticks_msec() + 550]
 	spawn_tracers(-command, multiplayer.get_unique_id(), command, weapon, eye_position, velocity, 0.0)

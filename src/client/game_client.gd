@@ -421,11 +421,25 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 		if map_id == Arena.TRENCH_MAP and authority.mount < 0 and authority.mount != local.mount:
 			yaw = authority.yaw
 			pitch = authority.pitch
-		if authority.shots_fired >= predicted_shot_count:
-			aim_kick = aim_kick.lerp(authority.kick, 0.52)
-			aim_pressure = authority.pressure
-			pattern_step = authority.pattern_step
-		predicted_shot_count = maxi(predicted_shot_count, authority.shots_fired)
+		var replay_kick: Vector2 = authority.kick
+		var replay_pressure: float = authority.pressure
+		var replay_step: int = authority.pattern_step
+		predicted_shot_count = authority.shots_fired
+		for command: Array in pending:
+			replay_kick = Equipment.recover_kick(replay_kick,authority.weapon)
+			replay_pressure = Equipment.recover_pressure(replay_pressure,authority.weapon)
+			if command.size() < 7 or command[6].is_empty():
+				continue
+			var shot: Array = command[6]
+			if shot[0] != authority.weapon:
+				continue
+			replay_step = 1 if replay_pressure <= 0.0 else replay_step + 1
+			replay_kick = Equipment.add_kick(replay_kick,shot[0],replay_step,shot[1],shot[2],replay_pressure)
+			replay_pressure = Equipment.shot_pressure(replay_pressure)
+			predicted_shot_count += 1
+		aim_kick = replay_kick
+		aim_pressure = replay_pressure
+		pattern_step = replay_step
 	local = authority.duplicate()
 	local.vss_auto = vss_auto_selected
 	local.glock_burst = glock_burst_selected
@@ -649,6 +663,7 @@ func predict() -> void:
 	if (weapon != Equipment.GLOCK or local.weapon != weapon or was_incapacitated or local.hp <= 0 or local.ladder != 0
 			or local.reload or keys & Arena.GRENADE or (local.mount > 0 and local.seat == 0)):
 		predicted_burst_left = 0
+	var predicted_shot: Array = []
 	var available := int(local.ammo) - maxi(0, predicted_shot_count - int(local.shots_fired))
 	var wants_shot := predicted_burst_left > 0 or (firing and (Equipment.automatic(weapon, vss_auto_selected) or not trigger_held))
 	if weapon == Equipment.REVOLVER and not fan:
@@ -674,7 +689,8 @@ func predict() -> void:
 				local.mount == 0 and not Arena.grounded_at(local.p, local.v), aim_kick,aim_pressure,fan)
 			var pattern := Equipment.spread_offset(spread,
 				hash(Vector3i(multiplayer.get_unique_id(), command_id, predicted_shot_count)))
-			view.local_fire(weapon, command_id, local, yaw + aim_kick.x + pattern.x, pitch + aim_kick.y + pattern.y)
+			view.local_fire(weapon, command_id, local, yaw + aim_kick.x + pattern.x, pitch + aim_kick.y + pattern.y, yaw)
+			predicted_shot = [weapon, bool(keys & Arena.AIM), local.stance]
 			predicted_shot_count += 1
 			pattern_step = 1 if aim_pressure <= 0.0 else pattern_step + 1
 			aim_kick = Equipment.add_kick(aim_kick, weapon, pattern_step, bool(keys & Arena.AIM), local.stance, aim_pressure)
@@ -683,11 +699,11 @@ func predict() -> void:
 	if local.raise_ticks == 0:
 		trigger_held = firing
 	var alternate_fire := fan if weapon == Equipment.REVOLVER else glock_burst_selected if weapon == Equipment.GLOCK else (weapon == Equipment.VSS and vss_auto_selected)
-	pending.append([command_id, keys, yaw, pitch, supports_fire_mode and alternate_fire])
+	pending.append([command_id, keys, yaw, pitch, supports_fire_mode and alternate_fire, maxi(0, roundi(interpolation_tick * 4.0)), predicted_shot])
 	if pending.size() > CLIENT_HISTORY:
 		pending.pop_front()
 	sent += 1
-	if sent % 2 != 0:
+	if sent % 2 != 0 and not wants_shot:
 		return
 	var packet := StreamPeerBuffer.new()
 	for index in range(maxi(0, pending.size() - 4), pending.size()):
@@ -696,6 +712,7 @@ func predict() -> void:
 		packet.put_u16(cmd[1])
 		packet.put_16(roundi(wrapf(cmd[2], -PI, PI) * 32767 / PI))
 		packet.put_16(Equipment.encode_pitch(cmd[3], cmd[4]))
+		packet.put_u32(cmd[5])
 	receive_input.rpc_id(1, generation, packet.data_array)
 
 func simulate_input(keys: int, heading: float) -> void:

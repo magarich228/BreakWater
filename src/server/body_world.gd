@@ -128,27 +128,58 @@ func find_support(center:Vector3, floor_y:float) -> Vector3:
 	return Vector3.INF
 
 func hit(id: int, from: Vector3, to: Vector3, padding: float) -> Array:
-	var result := []
-	var limit := to
+	return intersect_capsules(id,from,to,padding,hit_capsules(id))
+
+func hit_capsules(id: int) -> Array:
+	var capsules := []
 	var assembly: Node3D = ragdolls[id][0]
 	for i in SEGMENT_COUNT:
 		var body := assembly.get_child(i) as RagdollBody
 		var collider := body.get_child(0) as CollisionShape3D
 		var shape := collider.shape as CapsuleShape3D
-		var transform_hit := collider.global_transform
+		capsules.append([collider.global_transform, maxf(shape.height * 0.5 - shape.radius,0.0), shape.radius, collider.basis])
+	return capsules
+
+static func intersect_capsules(id: int, from: Vector3, to: Vector3, padding: float, capsules: Array) -> Array:
+	var result := []
+	var limit := to
+	for i in capsules.size():
+		var transform_hit: Transform3D = capsules[i][0]
 		var inv := transform_hit.affine_inverse()
 		var a: Vector3 = inv * from
 		var b: Vector3 = inv * limit
-		var half := maxf(shape.height*0.5-shape.radius,0.0)
-		var radius := shape.radius + padding + 0.025
-		var closest := Geometry3D.get_closest_points_between_segments(a,b,Vector3.DOWN*half,Vector3.UP*half)
-		if closest[0].distance_squared_to(closest[1]) > radius*radius:
+		var half: float = capsules[i][1]
+		var radius: float = capsules[i][2] + padding + 0.025
+		var contact: Variant = capsule_contact(a,b,half,radius)
+		if contact == null:
 			continue
-		var contact := Geometry3D.segment_intersects_sphere(a,b,closest[1],radius)
-		var local: Vector3 = closest[0] if contact.is_empty() else contact[0]
-		limit = transform_hit * local
-		result = [id,limit,i==HitRegions.HEAD,i,body.to_local(limit)]
+		limit = transform_hit * Vector3(contact)
+		result = [id,limit,i==HitRegions.HEAD,i,capsules[i][3] * Vector3(contact)]
 	return result
+
+static func capsule_contact(from: Vector3, to: Vector3, half: float, radius: float) -> Variant:
+	var axis_point := Vector3(0, clampf(from.y, -half, half), 0)
+	if from.distance_squared_to(axis_point) <= radius * radius:
+		return from
+	var best: Variant = null
+	var distance := from.distance_squared_to(to) + 0.00001
+	var travel := to - from
+	var side := Vector2(from.x, from.z)
+	var motion := Vector2(travel.x, travel.z)
+	var a := motion.length_squared()
+	var b := side.dot(motion)
+	var discriminant := b * b - a * (side.length_squared() - radius * radius)
+	if a > 0.0000001 and discriminant >= 0.0:
+		var ratio := (-b - sqrt(discriminant)) / a
+		if ratio >= 0.0 and ratio <= 1.0 and absf(from.y + travel.y * ratio) <= half:
+			best = from + travel * ratio
+			distance = from.distance_squared_to(best)
+	for end in [-half, half]:
+		var cap := Geometry3D.segment_intersects_sphere(from,to,Vector3(0,end,0),radius)
+		if not cap.is_empty() and from.distance_squared_to(cap[0]) < distance:
+			best = cap[0]
+			distance = from.distance_squared_to(best)
+	return best
 
 func write_poses(out: StreamPeerBuffer,actors: Dictionary) -> void:
 	var ids := []

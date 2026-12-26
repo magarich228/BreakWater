@@ -41,6 +41,8 @@ var round_number := 1
 var round_started := 0
 var restart_at := 0
 var tick := 0
+const HitHistory = preload("res://src/server/hit_history.gd")
+var hit_history := HitHistory.new()
 const BodyWorld = preload("res://src/server/body_world.gd")
 var body_world: BodyWorld
 var player_limit: int
@@ -312,31 +314,38 @@ func best_spawn(pool: Array[Vector3], team: int, base_count: int = 0) -> Vector3
 			best_score = score_here
 	return best
 
-func enqueue(peer: int, packet: PackedByteArray) -> void:
-	if not members.has(peer) or packet.is_empty() or packet.size() > 40 or packet.size() % 10 != 0:
+func enqueue(peer: int, packet: PackedByteArray, rtt_ms := 0) -> void:
+	if not members.has(peer) or packet.is_empty() or packet.size() > Arena.INPUT_BYTES * 4 or packet.size() % Arena.INPUT_BYTES != 0:
 		return
 	var actor: Dictionary = actors[peer]
 	var inbox: Dictionary = actor.inbox
-	var latest := packet.decode_u32(packet.size() - 10)
+	var latest := packet.decode_u32(packet.size() - Arena.INPUT_BYTES)
 	if latest <= actor.ack:
 		return
-	var oldest := latest - int(packet.size() / 10.0) + 1
-	for offset in range(0, packet.size(), 10):
-		if packet.decode_u32(offset) != oldest + int(offset / 10.0):
+	var oldest := latest - int(float(packet.size()) / Arena.INPUT_BYTES) + 1
+	for offset in range(0, packet.size(), Arena.INPUT_BYTES):
+		if packet.decode_u32(offset) != oldest + int(float(offset) / Arena.INPUT_BYTES):
 			return
 	# After a slow room tick, discard stale input instead of locking out the new sequence.
 	if latest - actor.ack > 12:
 		for id: int in inbox.keys():
 			if id < latest - 7:
 				inbox.erase(id)
-	for offset in range(0, packet.size(), 10):
+	for offset in range(0, packet.size(), Arena.INPUT_BYTES):
 		var seq := packet.decode_u32(offset)
 		if seq <= actor.ack or inbox.has(seq):
 			continue
 		var keys := packet.decode_u16(offset + 4)
 		var yaw := packet.decode_s16(offset + 6) * PI / 32767.0
 		var pitch := packet.decode_s16(offset + 8)
-		inbox[seq] = [keys, yaw, Equipment.decode_pitch(pitch), absi(pitch) >= Equipment.FIRE_MODE_INPUT_OFFSET]
+		var stamp := packet.decode_u32(offset + 10)
+		var server_stamp := tick * HitHistory.UNITS_PER_TICK
+		var budget := mini(HitHistory.MAX_REWIND, 10 + ceili(rtt_ms * 0.06)) * HitHistory.UNITS_PER_TICK
+		if stamp > server_stamp or stamp < server_stamp - 120:
+			stamp = 0
+		elif stamp > 0:
+			stamp = maxi(stamp, server_stamp - budget)
+		inbox[seq] = [keys, yaw, Equipment.decode_pitch(pitch), absi(pitch) >= Equipment.FIRE_MODE_INPUT_OFFSET, stamp]
 
 func enable_physics(parent: Node) -> void:
 	body_world = BodyWorld.new()
@@ -396,6 +405,7 @@ func advance() -> void:
 	update_burning()
 	if body_world:
 		body_world.step(actors,tick)
+	hit_history.record(tick, actors, body_world)
 
 	if Rules.uses_flags(mode) and tick % 6 == 0:
 		update_flags()
@@ -430,6 +440,8 @@ func end_round(result: int) -> void:
 				break
 
 func start_next_round() -> void:
+	hit_history.frames.clear()
+	hit_history.sampled.clear()
 	winner = -1
 	round_number += 1
 	round_started = tick
@@ -686,6 +698,10 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 		keys &= ~Arena.JUMP
 	actor.last_keys = raw_keys
 	actor.last_command_tick = tick
+	actor.view_stamp = int(cmd[4]) if id > 0 and cmd.size() > 4 else 0
+	if actor.view_stamp > 0:
+		actor.view_stamp = maxi(actor.view_stamp, int(actor.get("last_view_stamp",0)))
+		actor.last_view_stamp = actor.view_stamp
 	actor.yaw = cmd[1]
 	actor.pitch = cmd[2]
 	if actor.mount < 0 and map_id == Arena.TRENCH_MAP:
@@ -867,6 +883,10 @@ func shoot(id: int, actor: Dictionary, aimed: bool) -> void:
 	var speed: float = Equipment.SPEED[weapon]
 	var projectile_id := event(Equipment.SHOT_EVENT + weapon, id, actor.ack, eye_position, ray * speed)
 	report_gunfire(id, actor.team, eye_position, weapon)
+	var delay := 0
+	var stamp: int = actor.get("view_stamp",0)
+	if id > 0 and stamp > 0 and weapon != Equipment.LAUNCHER:
+		delay = clampi(tick * HitHistory.UNITS_PER_TICK - stamp, 0, HitHistory.MAX_REWIND * HitHistory.UNITS_PER_TICK)
 	var lifetime := 72
 	match weapon:
 		Equipment.LAUNCHER: lifetime = 116
@@ -876,18 +896,18 @@ func shoot(id: int, actor: Dictionary, aimed: bool) -> void:
 		var velocity := Equipment.pellet_velocity(weapon, ray * speed, id, actor.ack, index, projectile_id)
 		projectiles.append({id = projectile_id, owner = id, weapon = weapon, age = 0.0,
 			p = eye_position, velocity = velocity, visible = index == 0 and not shells, distance = 0.0,
-			expires = tick + lifetime})
+			expires = tick + lifetime, rewind = delay})
 
 const PROJECTILE_CELL_SIZE := 6.0
 
 func projectile_cell(point: Vector3) -> Vector2i:
 	return Vector2i(floori(point.x / PROJECTILE_CELL_SIZE), floori(point.z / PROJECTILE_CELL_SIZE))
 
-func projectile_index() -> Dictionary:
+func projectile_index(poses: Dictionary = actors) -> Dictionary:
 	var cells := {}
-	for id: int in actors:
-		var actor: Dictionary = actors[id]
-		if not actor.waiting:
+	for id: int in poses:
+		var actor: Dictionary = poses[id]
+		if not actor.get("waiting",false):
 			var cell := projectile_cell(actor.p)
 			if not cells.has(cell):
 				cells[cell] = []
@@ -911,6 +931,8 @@ func update_projectiles() -> void:
 	if projectiles.is_empty():
 		return
 	var cells := projectile_index()
+	hit_history.sampled.clear()
+	var historical_cells := {}
 	var shell_hits: Dictionary = {}
 	for index in range(projectiles.size() - 1, -1, -1):
 		var projectile: Dictionary = projectiles[index]
@@ -926,7 +948,17 @@ func update_projectiles() -> void:
 		var vehicle := vehicle_hit(start, limit, projectile.owner)
 		limit = vehicle[1]
 		var candidates := projectile_targets(cells,start,limit)
-		var contact := actor_hit(projectile.owner, start, limit, 0.0, false, candidates)
+		var historical := {}
+		var rewind: int = projectile.get("rewind",0)
+		var stamp := tick * HitHistory.UNITS_PER_TICK - rewind
+		var living_candidates := candidates
+		if rewind > 0:
+			historical = hit_history.sample(stamp)
+			if not historical.is_empty():
+				if not historical_cells.has(stamp):
+					historical_cells[stamp] = projectile_index(historical)
+				living_candidates = projectile_targets(historical_cells[stamp],start,limit)
+		var contact := actor_hit(projectile.owner, start, limit, 0.0, false, living_candidates, historical)
 		var target := int(contact[0])
 		var impact: Vector3 = contact[1]
 		var vehicle_id: int = vehicle[0] if target == 0 else 0
@@ -993,7 +1025,7 @@ func projectile_damage(target: int, owner: int, weapon: int, amount: int, headsh
 	var push := (heading * (7.5 if primary else 4.7) + Vector3.UP * (1.72 if primary else 1.15)) * strength
 	damage(target, owner, amount, push, (46 if primary else 36) if amount >= 22 else 0, weapon, headshot, impact, segment, offset, velocity.normalized())
 
-func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0, corpse_only: bool = false, candidates: Variant = null) -> Array:
+func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0, corpse_only: bool = false, candidates: Variant = null, historical: Dictionary = {}) -> Array:
 	var distance := from.distance_to(limit)
 	var result := limit
 	var target_id := 0
@@ -1002,10 +1034,23 @@ func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0, 
 	var ray_low := from.min(limit) - Vector3.ONE * padding
 	var ray_high := from.max(limit) + Vector3.ONE * padding
 	for other: int in (actors if candidates == null else candidates):
-		var target: Dictionary = actors[other]
-		if other == owner or target.waiting or (target.hp <= 0) != corpse_only:
+		var current: Dictionary = actors.get(other,{})
+		if other == owner or current.is_empty() or current.waiting or (current.hp <= 0) != corpse_only:
 			continue
-		if body_world and target.down and body_world.ragdolls.has(other):
+		var target := current if historical.is_empty() else historical.get(other,{}) as Dictionary
+		if target.is_empty() or target.life != current.life:
+			continue
+		if target.has("capsules"):
+			if Geometry3D.get_closest_point_to_segment(target.p,from,result).distance_squared_to(target.p) < 6.25:
+				var touched := BodyWorld.intersect_capsules(other,from,result,padding,target.capsules)
+				if not touched.is_empty():
+					result = touched[1]
+					distance = from.distance_to(result)
+					target_id = other
+					region = touched[3]
+					hit_offset = touched[4]
+			continue
+		if historical.is_empty() and body_world and target.down and body_world.ragdolls.has(other):
 			if Geometry3D.get_closest_point_to_segment(target.p,from,result).distance_squared_to(target.p) < 6.25:
 				var touched := body_world.hit(other,from,result,padding)
 				if not touched.is_empty():
@@ -1047,7 +1092,7 @@ func actor_hit(owner: int, from: Vector3, limit: Vector3, padding: float = 0.0, 
 func event(kind: int, subject: int, detail: int, from: Vector3, value: Vector3) -> int:
 	shot_id += 1
 	shots.append([shot_id, tick, subject, from, value, kind, detail])
-	while shots.size() > 16:
+	while shots.size() > 44:
 		shots.pop_front()
 	return shot_id
 
@@ -3181,7 +3226,7 @@ func snapshot() -> PackedByteArray:
 		var origin: Vector3 = zone.get("impact",zone.p)
 		for value: float in [origin.x,origin.y,origin.z]:
 			out.put_16(roundi(value * 100))
-	var relevant := shots.slice(maxi(0, shots.size() - 14))
+	var relevant := shots.slice(maxi(0, shots.size() - 40))
 	out.put_u8(relevant.size())
 	for shot: Array in relevant:
 		out.put_u32(shot[0])

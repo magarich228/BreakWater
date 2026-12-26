@@ -188,7 +188,10 @@ func _on_receive_input(token: int, packet: PackedByteArray) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	var entry: Array = membership.get(sender, [])
 	if not entry.is_empty() and entry[1] == token:
-		rooms[entry[0]].enqueue(sender, packet)
+		var network := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+		var peer := network.get_peer(sender)
+		var rtt := roundi(peer.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)) if peer else 0
+		rooms[entry[0]].enqueue(sender, packet, rtt)
 
 func send_snapshot(room: RefCounted) -> void:
 	var raw: PackedByteArray = room.snapshot()
