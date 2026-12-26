@@ -18,15 +18,15 @@ float noise(vec2 p){
 }
 void fragment(){
  vec2 uv=abs(face.y)>.5?world.xz:vec2(world.x+world.z,world.y);
- float stain=noise(uv*1.6)*.55+noise(uv*6.)*.3+noise(uv*48.)*.15;
- float drip=noise(uv*vec2(11.,.7));
+ float stain=noise(uv*1.6)*.77+hash(floor(uv*28.))*.23;
+ float drip=hash(floor(uv*vec2(11.,.7)));
  vec3 base=tint.rgb*(.43+.75*stain+.18*drip);
  bool outside=abs(world.x)<9.99 || abs(world.x)>26.0 || abs(world.z)>23.95 || world.y>=14.98;
  if(outside){
   float grime=smoothstep(.48,.91,stain*.56+drip*.44+max(0.,.26-world.y*.25));
   base=mix(base,vec3(.093,.056,.039),grime*.72);
   if(face.y>.8){
-   float snow=stain+noise(uv*.35)*.27;
+   float snow=stain+.14;
    if(world.y<.09 && (abs(abs(world.x)-6.)<3. || abs(abs(world.x)-31.)<3.)){
     snow-=.18;
     snow-=.18*step(.81,cos(world.x*3.9+sin(world.z*.43)));

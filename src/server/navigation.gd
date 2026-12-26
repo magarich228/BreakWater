@@ -157,6 +157,17 @@ static func build_ground() -> AStar3D:
 				nav.connect_points(tiles[left],tiles[right])
 	if Arena.map_id in [1,Arena.DISTRICT]:
 		link_buildings(nav,Arena.Forest if Arena.map_id == 1 else Arena.District)
+	if Arena.map_id == Arena.DISTRICT:
+		for pane: AABB in Arena.District.panes:
+			var center := pane.get_center()
+			if absf(absf(center.x)-10.0)>0.1 or center.y<4 or not is_equal_approx(fposmod(center.y,3.0),1.47):
+				continue
+			var at := Vector3(center.x+signf(center.x)*0.95,roundf((center.y-1.47)/3.0)*3.0,center.z)
+			if not Arena.body_blocked(at,Arena.STANDING_HEIGHT) and not nav.get_point_connections(nav.get_closest_point(at)).is_empty():
+				var eye := at+Vector3.UP*1.1
+				var target := Vector3(-eye.x,eye.y,eye.z)
+				if Arena.world_hit(eye,target).is_equal_approx(target):
+					Arena.District.window_posts.append(at)
 	return nav
 
 static func link_buildings(nav: AStar3D, layout: Script) -> void:

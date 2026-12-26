@@ -45,6 +45,18 @@ for(let s of [-1,1]){
  for(let z=-10;z<=10;z+=2)for(let x of [38,40,42])node('Spawn'+serial++,'Marker3D',home,[s*(x-39),0,z])
  for(let z of [-8,0,8])box(36*s,1.7,z,.32,3.4,6,grey)
  for(let z of [-12,12])box(40*s,1.5,z,6,3,.3,grey)
+ // Service yards behind each block. Staggered shelter breaks the north–south sightline.
+ for(let z of [-17,16]){
+ const x=s*(z*s>0?31:34)
+ box(x,1.22,z,5.6,2.44,.25,grey)
+ box(x+s*2.7,.67,z+s*1.65,.25,1.34,3.3,teal)
+ box(x-s*1.3,.57,z+s*1.3,1.7,1.14,1.2,'3c4841')
+ box(x-s*1.3,1.16,z+s*1.3,1.8,.12,1.3,dark)
+ }
+ for(let z of [-26,26]){
+ box(s*19,.99,z,5.6,1.98,.37,grey)
+ box(s*(z*s>0?13:24),.83,z+s*2.2,3.3,1.66,.35,red)
+ }
  // Garage rows with alternating open bays, shelves, tools and spare tyres.
  for(let x=-30;x<=30;x+=6){
  const c=[teal,red,'686c59','706c65'][(x+30)/6%4]
@@ -195,7 +207,7 @@ for(let s of [-1,1]){
  if(!f)for(let k=0;k<6;k++)B(1.8,1.3,z-2.36+k*.38,.24,.31,.32,'77796c',false)
  }
  // Offset cross walls break up the long centre corridor.
- if(f>0)for(let z of (f%2?[-8,2,16]:[-16,-3,8])){
+ if(f>0&&f!=2)for(let z of (f%2?[-8,2,16]:[-16,-3,8])){
  let side=(z<0?-1:1)*s
  B(side*.87,1.18,z,1.42,2.36,.27,wood)
  for(let k=0;k<4;k++)B(side*.87,.28+k*.52,z+.15,1.24,.43,.08,'5e473b',false)
@@ -213,7 +225,7 @@ for(let s of [-1,1]){
  B(j*1.6,2.65,z-flip*3,.18,.7,2,accent)
  const variant=(f+(z+20)/8+(s+1)+j+1)%3
  B(j*4.6,.013,z,3.4,.025,3.1,variant===0?'786557':variant===1?'845442':'767569',false)
- if(f>0&&variant===1){
+ if(f>0&&variant===1&&j>0){
  B(j*5,1.5,z-flip*.75,3,3,.16,cream)
  B(j*5,1.65,z-flip*.75+.1,2.3,1.4,.05,'804137',false)
  for(let k=-2;k<=2;k++)B(j*5+k*.4,1.65,z-flip*.75+.14,.14,.89,.03,'b48863',false)

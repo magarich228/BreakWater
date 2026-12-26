@@ -8,6 +8,7 @@ static var mounts: Array[Vector3] = []
 static var stairs := []
 static var decks: Array[AABB] = []
 static var hulls: Dictionary[AABB,Hull] = {}
+static var window_posts: Array[Vector3] = []
 static var panes: Array[AABB] = []
 static var by_box := {}
 static var windows := {}

@@ -87,6 +87,8 @@ func _initialize():
 	print("bot entry ",bot.p," magazine ",bot.magazines[0])
 	assert(bot.p.x>10.55 and bot.magazines[0]<30)
 	var points := Room.Navigation.reachable_points()
+	print("Facing window posts ",Arena.District.window_posts.size())
+	assert(Arena.District.window_posts.size()>=4)
 	for flag in Arena.flags():
 		var near := INF
 		for point in points:

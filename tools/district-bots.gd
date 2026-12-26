@@ -13,12 +13,24 @@ func _initialize():
 	var vaults := {}
 	var floors := {}
 	var prone := {}
+	var window_floors := {}
+	var window_shots := 0
 	for t in 3000:
 		room.advance()
+		for event: Array in room.shots:
+			if event[1]!=room.tick or event[5]<Room.Equipment.SHOT_EVENT:
+				continue
+			var from: Vector3 = event[3]
+			var velocity: Vector3 = event[4]
+			if absf(from.x)>10 and absf(from.x)<13 and from.y>3 and absf(from.z)<23 and from.x*velocity.x<0:
+				window_shots += 1
 		for id in room.actors:
 			var a: Dictionary = room.actors[id]
 			if a.hp<=0:
 				continue
+			var post: Vector3 = a.get("district_post",Vector3.INF)
+			if post.distance_squared_to(a.p)<0.85:
+				window_floors[roundi(post.y/3)] = true
 			if a.stance==2 and not a.down and not a.recover:
 				prone[id] = true
 			if a.get("vault_end",0)>room.tick:
@@ -31,5 +43,7 @@ func _initialize():
 			for f in floors:
 				print("floor ",f," bots ",floors[f].size())
 	assert(floors.has(5) and not vaults.is_empty() and not prone.is_empty())
-	print("PASS rooftops, vaults, prone")
+	print("Window posts reached on floors ",window_floors.keys(),", shots toward the courtyard ",window_shots)
+	assert(window_floors.size()>=2 and window_shots>0)
+	print("PASS rooftops, vaults, prone and window fire")
 	quit()

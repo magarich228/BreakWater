@@ -1,5 +1,263 @@
 [gd_scene format=4]
 
+[sub_resource type="StandardMaterial3D" id="DetailMat0"]
+albedo_color = Color(0.32, 0.26, 0.19, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh0"]
+size = Vector3(2.8, 0.45, 0.65)
+material = SubResource("DetailMat0")
+
+[sub_resource type="BoxShape3D" id="DetailShape0"]
+size = Vector3(2.8, 0.45, 0.65)
+
+[sub_resource type="StandardMaterial3D" id="DetailMat1"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh1"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat1")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat2"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh2"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat2")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat3"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh3"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat3")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat4"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh4"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat4")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat5"]
+albedo_color = Color(0.32, 0.26, 0.19, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh5"]
+size = Vector3(2.8, 0.45, 0.65)
+material = SubResource("DetailMat5")
+
+[sub_resource type="BoxShape3D" id="DetailShape5"]
+size = Vector3(2.8, 0.45, 0.65)
+
+[sub_resource type="StandardMaterial3D" id="DetailMat6"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh6"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat6")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat7"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh7"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat7")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat8"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh8"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat8")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat9"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh9"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat9")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat10"]
+albedo_color = Color(0.32, 0.26, 0.19, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh10"]
+size = Vector3(2.8, 0.45, 0.65)
+material = SubResource("DetailMat10")
+
+[sub_resource type="BoxShape3D" id="DetailShape10"]
+size = Vector3(2.8, 0.45, 0.65)
+
+[sub_resource type="StandardMaterial3D" id="DetailMat11"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh11"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat11")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat12"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh12"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat12")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat13"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh13"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat13")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat14"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh14"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat14")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat15"]
+albedo_color = Color(0.32, 0.26, 0.19, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh15"]
+size = Vector3(2.8, 0.45, 0.65)
+material = SubResource("DetailMat15")
+
+[sub_resource type="BoxShape3D" id="DetailShape15"]
+size = Vector3(2.8, 0.45, 0.65)
+
+[sub_resource type="StandardMaterial3D" id="DetailMat16"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh16"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat16")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat17"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh17"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat17")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat18"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh18"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat18")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat19"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh19"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat19")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat20"]
+albedo_color = Color(0.32, 0.26, 0.19, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh20"]
+size = Vector3(2.8, 0.45, 0.65)
+material = SubResource("DetailMat20")
+
+[sub_resource type="BoxShape3D" id="DetailShape20"]
+size = Vector3(2.8, 0.45, 0.65)
+
+[sub_resource type="StandardMaterial3D" id="DetailMat21"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh21"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat21")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat22"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh22"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat22")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat23"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh23"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat23")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat24"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh24"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat24")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat25"]
+albedo_color = Color(0.32, 0.26, 0.19, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh25"]
+size = Vector3(2.8, 0.45, 0.65)
+material = SubResource("DetailMat25")
+
+[sub_resource type="BoxShape3D" id="DetailShape25"]
+size = Vector3(2.8, 0.45, 0.65)
+
+[sub_resource type="StandardMaterial3D" id="DetailMat26"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh26"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat26")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat27"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh27"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat27")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat28"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh28"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat28")
+
+[sub_resource type="StandardMaterial3D" id="DetailMat29"]
+albedo_color = Color(0.28, 0.23, 0.16, 1)
+roughness = 0.94
+
+[sub_resource type="BoxMesh" id="DetailMesh29"]
+size = Vector3(0.13, 0.025, 0.66)
+material = SubResource("DetailMat29")
+
 [sub_resource type="BoxShape3D" id="BoxShape3D_jjqq8"]
 size = Vector3(17, 0.36, 10.2)
 
@@ -67599,3 +67857,215 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -77, 4.2999496, -86)
 
 [node name="Position7" type="Marker3D" parent="Vehicles" unique_id=954134964]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 78, 4.7, 86)
+
+[node name="FieldDetails" type="Node3D" parent="."]
+
+[node name="Detail0" type="StaticBody3D" parent="FieldDetails"]
+position = Vector3(-30, 3.3600000000000003, 18)
+collision_layer = 2
+collision_mask = 0
+
+[node name="Collision" type="CollisionShape3D" parent="FieldDetails/Detail0"]
+shape = SubResource("DetailShape0")
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail0"]
+mesh = SubResource("DetailMesh0")
+
+[node name="Detail1" type="Node3D" parent="FieldDetails"]
+position = Vector3(-31.12, 3.593, 18)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail1"]
+mesh = SubResource("DetailMesh1")
+
+[node name="Detail2" type="Node3D" parent="FieldDetails"]
+position = Vector3(-30.44, 3.593, 18)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail2"]
+mesh = SubResource("DetailMesh2")
+
+[node name="Detail3" type="Node3D" parent="FieldDetails"]
+position = Vector3(-29.76, 3.593, 18)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail3"]
+mesh = SubResource("DetailMesh3")
+
+[node name="Detail4" type="Node3D" parent="FieldDetails"]
+position = Vector3(-29.080000000000002, 3.593, 18)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail4"]
+mesh = SubResource("DetailMesh4")
+
+[node name="Detail5" type="StaticBody3D" parent="FieldDetails"]
+position = Vector3(26, 6.55, -15)
+collision_layer = 2
+collision_mask = 0
+
+[node name="Collision" type="CollisionShape3D" parent="FieldDetails/Detail5"]
+shape = SubResource("DetailShape5")
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail5"]
+mesh = SubResource("DetailMesh5")
+
+[node name="Detail6" type="Node3D" parent="FieldDetails"]
+position = Vector3(24.88, 6.7829999999999995, -15)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail6"]
+mesh = SubResource("DetailMesh6")
+
+[node name="Detail7" type="Node3D" parent="FieldDetails"]
+position = Vector3(25.56, 6.7829999999999995, -15)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail7"]
+mesh = SubResource("DetailMesh7")
+
+[node name="Detail8" type="Node3D" parent="FieldDetails"]
+position = Vector3(26.24, 6.7829999999999995, -15)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail8"]
+mesh = SubResource("DetailMesh8")
+
+[node name="Detail9" type="Node3D" parent="FieldDetails"]
+position = Vector3(26.919999999999998, 6.7829999999999995, -15)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail9"]
+mesh = SubResource("DetailMesh9")
+
+[node name="Detail10" type="StaticBody3D" parent="FieldDetails"]
+position = Vector3(12, 4.51, 28)
+collision_layer = 2
+collision_mask = 0
+
+[node name="Collision" type="CollisionShape3D" parent="FieldDetails/Detail10"]
+shape = SubResource("DetailShape10")
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail10"]
+mesh = SubResource("DetailMesh10")
+
+[node name="Detail11" type="Node3D" parent="FieldDetails"]
+position = Vector3(10.879999999999999, 4.742999999999999, 28)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail11"]
+mesh = SubResource("DetailMesh11")
+
+[node name="Detail12" type="Node3D" parent="FieldDetails"]
+position = Vector3(11.559999999999999, 4.742999999999999, 28)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail12"]
+mesh = SubResource("DetailMesh12")
+
+[node name="Detail13" type="Node3D" parent="FieldDetails"]
+position = Vector3(12.239999999999998, 4.742999999999999, 28)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail13"]
+mesh = SubResource("DetailMesh13")
+
+[node name="Detail14" type="Node3D" parent="FieldDetails"]
+position = Vector3(12.919999999999998, 4.742999999999999, 28)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail14"]
+mesh = SubResource("DetailMesh14")
+
+[node name="Detail15" type="StaticBody3D" parent="FieldDetails"]
+position = Vector3(-43, 4.2700000000000005, -30)
+collision_layer = 2
+collision_mask = 0
+
+[node name="Collision" type="CollisionShape3D" parent="FieldDetails/Detail15"]
+shape = SubResource("DetailShape15")
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail15"]
+mesh = SubResource("DetailMesh15")
+
+[node name="Detail16" type="Node3D" parent="FieldDetails"]
+position = Vector3(-44.12, 4.503, -30)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail16"]
+mesh = SubResource("DetailMesh16")
+
+[node name="Detail17" type="Node3D" parent="FieldDetails"]
+position = Vector3(-43.44, 4.503, -30)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail17"]
+mesh = SubResource("DetailMesh17")
+
+[node name="Detail18" type="Node3D" parent="FieldDetails"]
+position = Vector3(-42.76, 4.503, -30)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail18"]
+mesh = SubResource("DetailMesh18")
+
+[node name="Detail19" type="Node3D" parent="FieldDetails"]
+position = Vector3(-42.08, 4.503, -30)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail19"]
+mesh = SubResource("DetailMesh19")
+
+[node name="Detail20" type="StaticBody3D" parent="FieldDetails"]
+position = Vector3(43, 4.16, 27)
+collision_layer = 2
+collision_mask = 0
+
+[node name="Collision" type="CollisionShape3D" parent="FieldDetails/Detail20"]
+shape = SubResource("DetailShape20")
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail20"]
+mesh = SubResource("DetailMesh20")
+
+[node name="Detail21" type="Node3D" parent="FieldDetails"]
+position = Vector3(41.88, 4.393, 27)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail21"]
+mesh = SubResource("DetailMesh21")
+
+[node name="Detail22" type="Node3D" parent="FieldDetails"]
+position = Vector3(42.56, 4.393, 27)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail22"]
+mesh = SubResource("DetailMesh22")
+
+[node name="Detail23" type="Node3D" parent="FieldDetails"]
+position = Vector3(43.24, 4.393, 27)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail23"]
+mesh = SubResource("DetailMesh23")
+
+[node name="Detail24" type="Node3D" parent="FieldDetails"]
+position = Vector3(43.92, 4.393, 27)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail24"]
+mesh = SubResource("DetailMesh24")
+
+[node name="Detail25" type="StaticBody3D" parent="FieldDetails"]
+position = Vector3(19, 4.42, -34)
+collision_layer = 2
+collision_mask = 0
+
+[node name="Collision" type="CollisionShape3D" parent="FieldDetails/Detail25"]
+shape = SubResource("DetailShape25")
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail25"]
+mesh = SubResource("DetailMesh25")
+
+[node name="Detail26" type="Node3D" parent="FieldDetails"]
+position = Vector3(17.88, 4.653, -34)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail26"]
+mesh = SubResource("DetailMesh26")
+
+[node name="Detail27" type="Node3D" parent="FieldDetails"]
+position = Vector3(18.56, 4.653, -34)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail27"]
+mesh = SubResource("DetailMesh27")
+
+[node name="Detail28" type="Node3D" parent="FieldDetails"]
+position = Vector3(19.24, 4.653, -34)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail28"]
+mesh = SubResource("DetailMesh28")
+
+[node name="Detail29" type="Node3D" parent="FieldDetails"]
+position = Vector3(19.919999999999998, 4.653, -34)
+
+[node name="Model" type="MeshInstance3D" parent="FieldDetails/Detail29"]
+mesh = SubResource("DetailMesh29")

@@ -11,8 +11,6 @@ const Grenade = preload("res://src/shared/entities/grenade_flight.gd")
 const Navigation = preload("res://src/server/navigation.gd")
 const Rules = preload("res://src/shared/match_rules.gd")
 const DeathmatchSpawns = preload("res://src/server/deathmatch_spawns.gd")
-const WIN_SCORE := 540
-const TRENCH_WIN_SCORE := 660
 const INTERMISSION_TICKS := 9 * 60
 const PACK_LIFETIME := 2100
 const PACK_INTERVAL := 30
@@ -420,10 +418,6 @@ func advance() -> void:
 		for owner: int in owners:
 			if owner >= 0:
 				score[owner] += 1
-		for team in range(2):
-			if score[team] >= (780 if map_id == 1 else (TRENCH_WIN_SCORE if map_id == Arena.TRENCH_MAP else WIN_SCORE)):
-				end_round(team)
-				break
 	if winner < 0 and tick - round_started >= round_ticks:
 		match mode:
 			Rules.DEATHMATCH:
@@ -2129,6 +2123,16 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 	if actor.mount <= 0 and tick >= actor.impact_after and tick < actor.impact_until:
 		if absf(angle_difference(yaw, actor.impact_heading)) > 0.24:
 			return [Arena.CROUCH, rotate_toward(yaw, actor.impact_heading, 0.066 + actor.reflex * 0.083), move_toward(pitch, 0.0, 0.06)]
+	# A rotating group covers the courtyard from its own block. Only visible
+	# enemies and close pursuit take priority over reaching the firing position.
+	var overwatch := map_id == Arena.DISTRICT and posmod(id,4)==0 and posmod(tick+id*17,2800)<2100
+	if overwatch and not focused and actor.hp>38 and actor.mount==0:
+		var post := sniper_position(actor,point)
+		if post[1]:
+			var window_yaw := signf(position.x)*PI/2
+			return [Arena.CROUCH,rotate_toward(yaw,window_yaw,0.07),0.0]
+		return bot_walk(actor,post[0],26,true)
+
 	# A squad assigned to an upper floor should not abandon its stairwell
 	# for every distant shot. Nearby threats and recent hits still take priority.
 	var assault := map_id == Arena.DISTRICT and point.y>position.y+1.0 and posmod(id,4)!=0
@@ -2208,6 +2212,11 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 	var lookout := sniper or (map_id == 1 and posmod(id + floori(tick / 1860.0), 5) == 0)
 	if lookout and posmod(tick + id * 41, 1860) < (1370 if sniper else 810):
 		var post := sniper_position(actor, point)
+		if map_id == Arena.DISTRICT:
+			if post[1]:
+				var window_yaw := signf(position.x)*PI/2
+				return [Arena.CROUCH,rotate_toward(yaw,window_yaw,0.07),0.0]
+			return bot_walk(actor,post[0],26,true)
 		if post[1]:
 			var view_point: Vector3 = point - position
 			var heading := atan2(-view_point.x, -view_point.z)
@@ -2271,7 +2280,7 @@ func bot_objective(id: int, actor: Dictionary, locations: Array) -> int:
 				rank -= 8.0
 			elif absf(position.x)>10 and signf(position.x)==signf(point.x):
 				rank += 5.0
-		rank -= allied_orders[index] * 13.0
+		rank -= allied_orders[index] * (19.0 if map_id==Arena.DISTRICT else 13.0)
 		rank += 6.0 * sin(id * 2.17 + index * 2.43)
 		if not securing and distance < 3.2:
 			rank += 45.0
@@ -2376,6 +2385,8 @@ func bot_hold_flag(id: int, actor: Dictionary, flag: int, point: Vector3) -> Arr
 		actor.patrol_after = tick + 560 + posmod(id * 41, 365)
 		actor.patrol_leg += int(patrol)
 		var radius := 5.2 + posmod(id, 4) * 0.75 if defending else 1.45 + posmod(id, 4) * 0.24
+		if map_id == Arena.DISTRICT:
+			radius = 2.2+posmod(id,3)*0.36 if defending else 1.1+posmod(id,5)*0.36
 		var best := INF
 		actor.station = point
 		for slot in range(10):
@@ -2385,7 +2396,7 @@ func bot_hold_flag(id: int, actor: Dictionary, flag: int, point: Vector3) -> Arr
 			if absf(spot.y - point.y) > 0.85 or Arena.body_blocked(spot, Arena.body_height(0), 0.45):
 				continue
 			var eye := point + Vector3.UP
-			if not Arena.world_hit(spot + Vector3.UP, eye).is_equal_approx(eye):
+			if not Arena.world_hit(spot + Vector3.UP, eye).is_equal_approx(eye) and (not defending or map_id!=Arena.DISTRICT):
 				continue
 			var rank := float(slot) * 0.9 + position.distance_to(spot) * 0.28
 			if patrol and spot.distance_squared_to(position) < 9.0:
@@ -2516,8 +2527,26 @@ func tactical_point(position: Vector3, goal: Vector3, id: int, epoch: int, snipe
 func sniper_position(actor: Dictionary, flag: Vector3) -> Array:
 	var position: Vector3 = actor.p
 	if map_id == Arena.DISTRICT:
-		var post := Vector3(-signf(flag.x)*11.0,12.0,6.0*signf(flag.z))
-		return [post,position.distance_to(post)<1.25,false]
+		var posts := Arena.District.window_posts
+		if posts.is_empty():
+			return [flag,false,false]
+		var post: Vector3 = actor.get("district_post",Vector3.INF)
+		if not post.is_finite() or tick>=actor.get("district_post_until",0):
+			var best := INF
+			for candidate: Vector3 in posts:
+				if signf(candidate.x) != (-1.0 if actor.team==0 else 1.0):
+					continue
+				var rank := position.distance_to(candidate)*0.32 + sin(candidate.z*0.91+candidate.y*0.68+actor.number*2.7)*12
+				rank += absf(candidate.y-(3.0+posmod(int(actor.number)/4,3)*3.0))*1.65
+				for ally: Dictionary in actors.values():
+					if ally.hp>0 and ally.team==actor.team and ally.number!=actor.number and candidate.distance_squared_to(ally.get("district_post",Vector3.INF))<9.0:
+						rank += 28
+				if rank<best:
+					best = rank
+					post = candidate
+			actor.district_post = post
+			actor.district_post_until = tick+1000+posmod(int(actor.number)*53,450)
+		return [post,position.distance_to(post)<0.85,false]
 	if map_id == 0:
 		if not actor.has("post_flag") or actor.post_flag != flag or tick >= int(actor.get("post_check", 0)):
 			actor.post_flag = flag

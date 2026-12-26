@@ -40,7 +40,7 @@ var light_step := -1
 func district_time(tick: int) -> void:
 	if map_id != Arena.DISTRICT:
 		return
-	var step := floori(tick/15.0)
+	var step := floori(tick/60.0)
 	if step == light_step:
 		return
 	light_step = step
@@ -59,9 +59,9 @@ func district_time(tick: int) -> void:
 
 func add_snow() -> void:
 	winter_snow = CPUParticles3D.new()
-	winter_snow.amount = 3100
+	winter_snow.amount = 1450
 	winter_snow.lifetime = 10
-	winter_snow.preprocess = 9
+	winter_snow.preprocess = 5
 	winter_snow.position.y = 20
 	winter_snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	winter_snow.emission_box_extents = Vector3(44,0.6,44)
@@ -437,7 +437,7 @@ func load_map(id: int) -> void:
 	map_id = id
 	var trench := id == Arena.TRENCH_MAP
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if id in [1,Arena.DISTRICT] else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 43.0 if id == 1 else 67.0
+	sun.directional_shadow_max_distance = 43.0 if id in [1,Arena.DISTRICT] else 67.0
 	sun.light_color = Color("#d2d1c7") if trench else Color("#ffdbaf")
 	sun.light_energy = 0.79 if trench else 1.0
 	var atmosphere := map_environment.sky.sky_material as ProceduralSkyMaterial
