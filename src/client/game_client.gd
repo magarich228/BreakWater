@@ -4,6 +4,7 @@ const Preferences = preload("res://src/client/ui/preferences.gd")
 const Arena = preload("res://src/shared/arena.gd")
 const Rules = preload("res://src/shared/match_rules.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
+const Knife = preload("res://src/shared/entities/knife.gd")
 const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const Presentation = preload("res://src/client/world.tscn")
 const UpdateClient = preload("res://src/client/update_client.gd")
@@ -45,6 +46,8 @@ var grenade_pressed := false
 var finished := false
 var next_feedback := 0
 var trigger_held := false
+var knife_buttons := 0
+var knife_prediction_after := 0
 var hammer := 0
 var fan := false
 var dual_click_until := -1
@@ -295,6 +298,9 @@ func receive_snapshot(packet: PackedByteArray, ack: int, respawn_left: int) -> v
 					8: view.throw_gestures.erase(subject)
 					9: view.flash_burst(from)
 					10: view.repair_sparks(from)
+					Knife.SWING_EVENT: view.begin_knife(subject, detail != 0, age, from, subject == own_id)
+					Knife.IMPACT_EVENT: view.knife_impact(from, hit, detail != 0)
+					Knife.WALL_EVENT: view.knife_wall(from, hit)
 
 	if read.get_available_bytes() >= quads.size() * 12:
 		for quad: Dictionary in quads.values():
@@ -488,6 +494,8 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 		quad_angle_error = Quaternion.IDENTITY
 
 func reset_match() -> void:
+	knife_buttons = 0
+	knife_prediction_after = 0
 	room_code = ""
 	generation = 0
 	vss_auto_selected = false
@@ -574,7 +582,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif Preferences.pressed("aim") and local.weapon == Equipment.VSS:
 			sensitivity = 0.00175
 		sensitivity *= float(Preferences.values.sensitivity)
-		if Preferences.pressed("aim"):
+		if Preferences.pressed("aim") and local.weapon != Equipment.KNIFE:
 			sensitivity *= float(Preferences.values.ads)
 		var vertical_sign := -1.0 if Preferences.values.invert_y else 1.0
 		yaw = wrapf(yaw - event.screen_relative.x * sensitivity, -PI, PI)
@@ -587,8 +595,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			yaw = look.x
 			pitch = look.y
 	elif event.is_pressed() and not event.is_echo():
-		for index in 4:
-			if Preferences.event_for(event,["primary","sidearm","utility","special"][index]):
+		for index in 5:
+			if Preferences.event_for(event,["primary","sidearm","utility","special","knife"][index]):
 				weapon_slot = index
 				return
 		if Preferences.event_for(event,"prone"):
@@ -626,9 +634,9 @@ func request_deploy() -> void:
 
 func predict() -> void:
 	Arena.select_map(map_id)
-	if (slot_mask & (1 << weapon_slot)) == 0:
+	if weapon_slot != Equipment.KNIFE_SLOT and (slot_mask & (1 << weapon_slot)) == 0:
 		weapon_slot = 0 if slot_mask & 1 else 1
-	var keys: int = [0, Arena.SIDEARM, Arena.LAUNCHER | Arena.SIDEARM, Arena.LAUNCHER][weapon_slot]
+	var keys: int = [0, Arena.SIDEARM, Arena.LAUNCHER | Arena.SIDEARM, Arena.LAUNCHER, Arena.KNIFE][weapon_slot]
 	if not Preferences.pressed("fire"):
 		block_fire_until_release = false
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and local.hp > 0:
@@ -676,6 +684,7 @@ func predict() -> void:
 	command_id += 1
 	var firing := bool(keys & Arena.FIRE)
 	var weapon := Equipment.MG if local.mount < 0 else Equipment.selection(loadout, weapon_slot)
+	predict_knife(weapon, keys)
 	var tube := weapon in Equipment.SHOTGUNS
 	if (weapon != Equipment.GLOCK or local.weapon != weapon or was_incapacitated or local.hp <= 0 or local.ladder != 0
 			or local.reload or keys & Arena.GRENADE or (local.mount > 0 and local.seat == 0)):
@@ -726,11 +735,21 @@ func predict() -> void:
 	for index in range(maxi(0, pending.size() - 6), pending.size()):
 		var cmd: Array = pending[index]
 		packet.put_u32(cmd[0])
-		packet.put_u16(cmd[1])
+		packet.put_u16(cmd[1] & 0xFFFF)
 		packet.put_16(roundi(wrapf(cmd[2], -PI, PI) * 32767 / PI))
 		packet.put_16(Equipment.encode_pitch(cmd[3], cmd[4]))
-		packet.put_u32(cmd[5])
+		packet.put_u32(cmd[5] | (Knife.INPUT_STAMP_BIT if cmd[1] & Arena.KNIFE else 0))
 	receive_input.rpc_id(1, generation, packet.data_array)
+
+func predict_knife(weapon: int, keys: int) -> void:
+	var buttons := keys & (Arena.FIRE | Arena.AIM) if weapon == Equipment.KNIFE else 0
+	if (buttons != 0 and buttons != knife_buttons and command_id >= knife_prediction_after
+			and local.weapon == Equipment.KNIFE and local.hp > 0 and not local.down and not local.recover
+			and local.mount == 0 and local.ladder == 0 and local.equip_remaining <= 0):
+		var heavy := bool(buttons & Arena.AIM)
+		knife_prediction_after = command_id + Knife.duration(heavy, true)
+		view.begin_knife(multiplayer.get_unique_id(), heavy, 0.0, Arena.sight_position(local, yaw), true, true)
+	knife_buttons = buttons
 
 func simulate_input(keys: int, heading: float) -> void:
 	if local.down > 0:

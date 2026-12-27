@@ -118,6 +118,44 @@ func compact_sync(first: Node, second: Node, room: RefCounted, id: int, weapon: 
 	print("PASS ENet equip, fire command and replicated weapon id ",Host.Equipment.NAMES[weapon])
 	first.set_physics_process(true)
 
+func knife_sync(first: Node, second: Node, room: RefCounted, id: int) -> void:
+	first.set_physics_process(false)
+	second.set_physics_process(false)
+	await create_timer(0.13).timeout
+	var target_id: int = second.multiplayer.get_unique_id()
+	var target: Dictionary = room.actors[target_id]
+	var attacker: Dictionary = room.actors[id]
+	attacker.p = Vector3(19, 0, 9)
+	attacker.v = 0.0
+	target.p = Vector3(19, 0, 7.72)
+	target.v = 0.0
+	target.drift = Vector2.ZERO
+	target.planar = Vector2.ZERO
+	target.yaw = 0.0
+	target.down = 0
+	target.recover = 0
+	target.stance = 0
+	target.hp = 100
+	send_knife(first, attacker.ack + 1, 0)
+	await until(func():return first.local.weapon == Host.Equipment.KNIFE and first.local.equip_remaining <= 0,"knife equipped over ENet")
+	send_knife(first, attacker.ack + 1, Arena.AIM)
+	await until(func():return target.hp == 0 and second.local.hp == 0,"knife backstab replicated")
+	assert(second.frames.back().actors[id].weapon == Host.Equipment.KNIFE)
+	assert(first.view.blood.drops.size() > 0)
+	print("PASS ENet knife slot, heavy backstab, remote weapon and blood effect")
+	first.command_id = maxi(first.command_id, attacker.ack)
+	first.set_physics_process(true)
+	second.set_physics_process(true)
+
+func send_knife(client: Node, sequence: int, keys: int) -> void:
+	var packet := StreamPeerBuffer.new()
+	packet.put_u32(sequence)
+	packet.put_u16(keys)
+	packet.put_16(0)
+	packet.put_16(0)
+	packet.put_u32(Host.MatchRoom.Knife.INPUT_STAMP_BIT)
+	client.receive_input.rpc_id(1, client.generation, packet.data_array)
+
 func vehicle_sync(first: Node, second: Node, room: RefCounted, id: int) -> void:
 	var vehicle := Host.MatchRoom.Vehicle
 	var quad: Dictionary = room.vehicles[1]
@@ -220,6 +258,8 @@ func run():
 				return
 		if map < 3:
 			await compact_sync(first,second,room,id,[Host.Equipment.TEC9,Host.Equipment.P90,Host.Equipment.MAC10][map])
+		if map == 0:
+			await knife_sync(first,second,room,id)
 		if map == 1:
 			await vehicle_sync(first,second,room,id)
 			first.set_physics_process(true)

@@ -9,7 +9,7 @@ const DISTRICT := 3
 const District = preload("res://src/shared/maps/district_layout.gd")
 const TRENCH_MAP := 2
 const MAP_NAMES := ["Недострой", "Сосновый рубеж", "Серая линия", "Микрорайон"]
-const LOBBY_PROTOCOL := 884
+const LOBBY_PROTOCOL := 888
 const INPUT_BYTES := 14
 const MAX_ACTORS := 32
 const MAX_BOTS := MAX_ACTORS - 1
@@ -50,6 +50,7 @@ const AIM := 4096
 const LEAN_LEFT := 8192
 const LEAN_RIGHT := 16384
 const LAUNCHER := 32768
+const KNIFE := 65536
 const LIMIT := Layout.LIMIT
 const Maps = preload("res://src/shared/maps/map_index.gd")
 const TUCK_LIFT := 0.41
@@ -409,8 +410,8 @@ static func move(state: Dictionary, keys: int, yaw: float, broken := PackedByteA
 	var direction_3d := Vector3(axes.x, 0, axes.y).normalized().rotated(Vector3.UP, yaw)
 	state.sprint = (stance == 0 and bool(keys & RUN) and axes.y <= 0.0 and axes != Vector2.ZERO
 		and (keys & GRENADE) == 0
-		and ((keys & (FIRE | AIM)) == 0 or bool(state.reload) or bool(keys & RELOAD)))
-	state.raise_ticks = SPRINT_RAISE_TICKS if state.sprint else maxi(0, state.raise_ticks - 1)
+		and (state.weapon == Equipment.KNIFE or (keys & (FIRE | AIM)) == 0 or bool(state.reload) or bool(keys & RELOAD)))
+	state.raise_ticks = SPRINT_RAISE_TICKS if state.sprint and state.weapon != Equipment.KNIFE else maxi(0, state.raise_ticks - 1)
 	var speed: float = [WALK_SPEED, 2.45, 1.15][stance]
 	if tucked:
 		speed = WALK_SPEED

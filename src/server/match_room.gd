@@ -5,6 +5,7 @@ const Arena = preload("res://src/shared/arena.gd")
 const Equipment = preload("res://src/shared/equipment.gd")
 const Layout = preload("res://src/shared/maps/construction_layout.gd")
 const Forest = preload("res://src/shared/maps/forest_layout.gd")
+const Knife = preload("res://src/shared/entities/knife.gd")
 const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const Fields = preload("res://src/shared/entities/fields.gd")
 const Grenade = preload("res://src/shared/entities/grenade_flight.gd")
@@ -344,6 +345,9 @@ func enqueue(peer: int, packet: PackedByteArray, rtt_ms := 0) -> void:
 		var yaw := packet.decode_s16(offset + 6) * PI / 32767.0
 		var pitch := packet.decode_s16(offset + 8)
 		var stamp := packet.decode_u32(offset + 10)
+		if stamp & Knife.INPUT_STAMP_BIT:
+			keys |= Arena.KNIFE
+			stamp &= ~Knife.INPUT_STAMP_BIT
 		var server_stamp := tick * HitHistory.UNITS_PER_TICK
 		var budget := mini(HitHistory.MAX_REWIND, 10 + ceili(rtt_ms * 0.06)) * HitHistory.UNITS_PER_TICK
 		if stamp > server_stamp or stamp < server_stamp - 120:
@@ -396,6 +400,8 @@ func advance() -> void:
 			damage(id, id, injury, Vector3(speed.x, impact_speed, speed.y), 50)
 			actor.v = impact_speed
 			actor.drift = speed
+		if tick >= actor.get("knife_at", tick + 1):
+			finish_knife(id, actor)
 		if actor.throw_at > 0 and tick >= actor.throw_at:
 			actor.throw_at = 0
 			if (actor.down == 0 and actor.ladder == 0 and actor.hp > 0 and actor.mount >= 0
@@ -863,9 +869,12 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	var slot: int = actor.weapon
 	if actor.mount < 0:
 		slot = Equipment.MG
+	elif keys & Arena.KNIFE:
+		slot = Equipment.KNIFE
 	elif slot_mask & (1 << category):
 		slot = Equipment.selection(actor.loadout, category)
 	if slot != actor.weapon:
+		actor.erase("knife_at")
 		actor.burst_left = 0
 		actor.weapon = slot
 		actor.equip_until = tick + Equipment.equip_ticks(slot)
@@ -918,6 +927,19 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	if tick < actor.equip_until or actor.throw_at > 0:
 		actor.burst_left = 0
 		return
+	if slot == Equipment.KNIFE:
+		actor.fire_held = bool(keys & Arena.FIRE)
+		if actor.mount == 0 and buttons != 0 and tick >= maxi(actor.cooldown, actor.get("knife_ready_at", 0)):
+			var heavy := bool(buttons & Arena.AIM)
+			actor.knife_heavy = heavy
+			actor.knife_at = tick + (Knife.STAB_WINDUP if heavy else Knife.SLASH_WINDUP)
+			actor.knife_repeated = not heavy and tick - int(actor.get("knife_last_slash", -1000)) < 60
+			if not heavy:
+				actor.knife_last_slash = tick
+			actor.cooldown = tick + Knife.duration(heavy, false)
+			actor.knife_ready_at = actor.cooldown
+			event(Knife.SWING_EVENT, id, int(heavy), Arena.sight_position(actor, actor.yaw), Vector3.ZERO)
+		return
 	if slot == Equipment.DRILL:
 		if keys & Arena.FIRE:
 			repair_with_drill(id, actor)
@@ -960,6 +982,60 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 		actor.magazines[slot] -= 1
 		actor.cooldown = tick + interval
 		shoot(id, actor, bool(keys & Arena.AIM))
+
+func finish_knife(id: int, actor: Dictionary) -> void:
+	actor.erase("knife_at")
+	if (actor.weapon != Equipment.KNIFE or actor.hp <= 0 or actor.down or actor.recover
+			or actor.mount != 0 or actor.ladder != 0 or actor.throw_at > 0):
+		return
+	var heavy: bool = actor.knife_heavy
+	var origin := Arena.sight_position(actor, actor.yaw) - Vector3.UP * 0.13
+	var forward := Arena.direction(actor.yaw, actor.pitch)
+	var nearest := 1.27 if heavy else 1.64
+	var hit: Array = []
+	var wall := Vector3.INF
+	var glass := Vector3.INF
+	for angle: float in ([0.0, -0.105, 0.105] if heavy else [0.0, -0.19, 0.19, -0.36, 0.36]):
+		var destination := origin + forward.rotated(Vector3.UP, angle) * nearest
+		var limit := Arena.world_hit(origin, destination, 0.025)
+		limit = vehicle_hit(origin, limit, id)[1]
+		if map_id == Arena.DISTRICT:
+			var pane := knife_glass(origin, limit)
+			if pane.is_finite():
+				glass = pane if not glass.is_finite() or origin.distance_squared_to(pane) < origin.distance_squared_to(glass) else glass
+				limit = pane
+		if not wall.is_finite() and not destination.is_equal_approx(limit):
+			wall = limit
+		var contact := actor_hit(id, origin, limit, 0.075 if heavy else 0.105)
+		if contact[0] != 0:
+			nearest = origin.distance_to(contact[1])
+			hit = contact
+	if not hit.is_empty():
+		var victim_id: int = hit[0]
+		var victim: Dictionary = actors[victim_id]
+		var behind := Knife.hits_back(victim.p, victim.fall_yaw if victim.down else victim.yaw, actor.p)
+		var amount := Knife.damage(heavy, behind, actor.knife_repeated)
+		var direction := (Vector3(hit[1]) - origin).normalized()
+		damage(victim_id, id, amount, direction * (2.8 if heavy else 1.6), 0,
+			Equipment.KNIFE, false, hit[1], hit[3], hit[4], direction)
+		actor.cooldown += Knife.duration(heavy, true) - Knife.duration(heavy, false)
+		actor.knife_ready_at = actor.cooldown
+		event(Knife.IMPACT_EVENT, id, int(heavy), hit[1], direction)
+	elif glass.is_finite():
+		break_glass(origin, glass + (glass - origin).normalized() * 0.014, 0.0)
+	elif wall.is_finite():
+		event(Knife.WALL_EVENT, id, int(heavy), wall, forward)
+
+func knife_glass(from: Vector3, limit: Vector3) -> Vector3:
+	var result := Vector3.INF
+	for box: AABB in Forest.boxes_between(Arena.District.windows, from, limit, 0.0):
+		var index: int = Arena.District.by_box[box]
+		if (broken[index >> 3] & (1 << (index & 7))) != 0:
+			continue
+		var contact: Variant = Arena.District.panes[index].intersects_segment(from, limit)
+		if contact != null and (not result.is_finite() or from.distance_squared_to(contact) < from.distance_squared_to(result)):
+			result = contact
+	return result
 
 func step_shotgun(id: int, actor: Dictionary, keys: int, firing: bool) -> void:
 	var weapon: int = actor.weapon

@@ -28,34 +28,36 @@ const M4A4 := 23
 const TEC9 := 24
 const P90 := 25
 const MAC10 := 26
+const KNIFE := 27
+const KNIFE_SLOT := 4
 const SMGS := [UMP, P90, MAC10]
 const MAX_GRENADES := 2
 const REPAIR_RANGE := 2.85
 const NAMES := ["АК-47", "Glock-18", "РПГ-7", "Осколочная граната", "Nova", "XM1014",
 	"M4A1-S", "AWP", "SSG 08", "Desert Eagle", "Dual Berettas", "R8 Revolver", "Дымовая", "Молотов", "Станковый пулемёт",
-	"ВСС", "UMP-45", "MG3", "Светошумовая", "Ящик с боеприпасами", "Медкомплект", "Ремонтная дрель", "USP-S", "M4A4", "Tec-9", "P90", "MAC-10"]
+	"ВСС", "UMP-45", "MG3", "Светошумовая", "Ящик с боеприпасами", "Медкомплект", "Ремонтная дрель", "USP-S", "M4A4", "Tec-9", "P90", "MAC-10", "Полевой нож"]
 const SLOTS := [[0, NOVA, XM1014, M4, M4A4, AWP, SSG, VSS, UMP, P90, MAC10, MG3], [GLOCK, USP, TEC9, DEAGLE, DUAL, REVOLVER],
 	[FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK], [AMMO_PACK, MED_PACK, DRILL, LAUNCHER]]
 const SLOT_NAMES := ["Основное", "Второе", "Метательный слот", "Спецснаряжение"]
 const DEFAULT := [0, GLOCK, FRAG, AMMO_PACK]
 const ALL := 15
 const SHOT_EVENT := 16
-const CAPACITY := [30, 20, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0, 12, 30, 18, 50, 30]
-const RESERVE := [150, 60, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0, 36, 90, 90, 100, 100]
-const COOLDOWN := [6, 9, 42, 0, 53, 21, 6, 87, 75, 14, 7, 30, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0, 10, 6, 7, 4, 5]
+const CAPACITY := [30, 20, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0, 12, 30, 18, 50, 30, 0]
+const RESERVE := [150, 60, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0, 36, 90, 90, 100, 100, 0]
+const COOLDOWN := [6, 9, 42, 0, 53, 21, 6, 87, 75, 14, 7, 30, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0, 10, 6, 7, 4, 5, 0]
 const GLOCK_BURST_SIZE := 3
 const GLOCK_BURST_STEP := 3
 const GLOCK_BURST_RECOVERY := 18
 const VSS_AUTO_INTERVAL := 6
 const FIRE_MODE_INPUT_OFFSET := 16384
-const RELOAD := [105, 105, 188, 0, 33, 30, 115, 176, 154, 105, 130, 152, 0, 0, 184, 116, 100, 242, 0, 0, 0, 0, 113, 143, 151, 196, 156]
-const DAMAGE := [33, 25, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29, 28, 0, 0, 0, 0, 32, 30, 31, 23, 25]
+const RELOAD := [105, 105, 188, 0, 33, 30, 115, 176, 154, 105, 130, 152, 0, 0, 184, 116, 100, 242, 0, 0, 0, 0, 113, 143, 151, 196, 156, 0]
+const DAMAGE := [33, 25, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29, 28, 0, 0, 0, 0, 32, 30, 31, 23, 25, 0]
 const SPEED := [146.0, 111.0, 51.0, 0.0, 114.0, 119.0, 154.0, 205.0, 180.0, 131.0, 111.0, 138.0, 0.0, 0.0, 150.0,
-	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0, 122.0, 158.0, 120.0, 146.0, 112.0]
+	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0, 122.0, 158.0, 120.0, 146.0, 112.0, 0]
 const RECOIL := [0.026, 0.024, 0.052, 0.0, 0.057, 0.048, 0.017, 0.084, 0.061,
-	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.020, 0.029, 0.020, 0.027]
+	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.020, 0.029, 0.020, 0.027, 0]
 const ACCURACY := [0.011, 0.016, 0.011, 0.0, 0.011, 0.028, 0.008, 0.003,
-	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0, 0.0085, 0.010, 0.015, 0.0155, 0.0195]
+	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0, 0.0085, 0.010, 0.015, 0.0155, 0.0195, 0]
 const AUTOMATIC := [0, M4, M4A4, XM1014, MG, UMP, MG3, P90, MAC10]
 const SHOTGUNS := [NOVA, XM1014]
 const SNIPERS := [AWP, SSG]
@@ -64,7 +66,7 @@ const MANUAL_ACTIONS := [NOVA, AWP, SSG]
 const HAND_GRENADES := [FRAG, SMOKE, MOLOTOV, FLASH]
 const PACKS := [AMMO_PACK, MED_PACK]
 const THROWN := [FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK]
-const TOOLS := [FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK, DRILL]
+const TOOLS := [FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK, DRILL, KNIFE]
 const SUPPRESSED := [M4, VSS, USP]
 
 static func automatic(weapon: int, vss_auto: bool) -> bool:
@@ -101,18 +103,24 @@ static func decode_pitch(encoded: int) -> float:
 const PELLET_COUNT := 8
 
 static func slot_for(weapon: int) -> int:
+	if weapon == KNIFE:
+		return KNIFE_SLOT
 	for index in range(SLOTS.size()):
 		if weapon in SLOTS[index]:
 			return index
 	return 0
 
 static func selection(loadout: Array, slot: int) -> int:
+	if slot == KNIFE_SLOT:
+		return KNIFE
 	return int(loadout[slot]) if slot < loadout.size() else int(DEFAULT[slot])
 
 static func first_weapon(loadout: Array, mask: int) -> int:
 	return selection(loadout, 0 if mask & 1 else 1)
 
 static func equip_ticks(weapon: int) -> int:
+	if weapon == KNIFE:
+		return 23
 	if weapon in TOOLS:
 		return 17
 	match weapon:
@@ -145,6 +153,8 @@ static func projectile_velocity(weapon: int, velocity: Vector3, age: float, dt: 
 	return velocity + Vector3.DOWN * gravity(weapon) * dt
 
 static func movement_scale(weapon: int) -> float:
+	if weapon == KNIFE:
+		return 1.16
 	if weapon == AWP:
 		return 0.79
 	if weapon == MG3:

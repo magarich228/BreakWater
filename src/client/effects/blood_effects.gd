@@ -59,6 +59,21 @@ func spray(from: Vector3, direction: Vector3, lethal: bool = false) -> void:
 		drops.pop_front()
 	pool_below(from, randf_range(0.16, 0.24), 1.95)
 
+func knife_spray(at: Vector3, direction: Vector3, heavy: bool) -> void:
+	var axis := direction.normalized() if not direction.is_zero_approx() else Vector3.FORWARD
+	var side := axis.cross(Vector3.UP).normalized()
+	var at_surface := at - axis * 0.045
+	for index in (29 if heavy else 22):
+		var droplets := index < 8
+		var lateral := randf_range(-1.0, 1.0) * (2.1 if heavy else 4.0)
+		var velocity := -axis * randf_range(0.5, 2.4) + side * lateral
+		velocity.y += randf_range(-0.3, 2.7)
+		var radius := randf_range(0.033, 0.066) if droplets else randf_range(0.012, 0.036)
+		drops.append([at_surface, velocity, randf_range(0.36, 0.83), radius])
+	while drops.size() > MAX_DROPS:
+		drops.pop_front()
+	pool_below(at_surface, 0.24 if heavy else 0.17, 1.9)
+
 func pool_below(from: Vector3, radius: float, reach: float) -> void:
 	var down := from + Vector3.DOWN * reach
 	var where := Arena.world_hit(from, down)

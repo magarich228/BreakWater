@@ -7,6 +7,7 @@ const ForestSite = preload("res://src/client/maps/forest_site.gd")
 const Forest = preload("res://src/shared/maps/forest_layout.gd")
 const VehicleModels = preload("res://src/client/entities/vehicle_view.gd")
 const VehiclePhysics = preload("res://src/shared/entities/vehicle_sim.gd")
+const Knife = preload("res://src/shared/entities/knife.gd")
 const Armory = preload("res://src/client/entities/armory.gd")
 const WeaponAudio = preload("res://src/client/effects/weapon_audio.gd")
 const TacticalMap = preload("res://src/client/ui/tactical_map.gd")
@@ -129,6 +130,7 @@ var third_person_material := StandardMaterial3D.new()
 @onready var weapon_model: Node3D = $Camera/Held
 var weapon_transition := WeaponTransition.new()
 var throw_gestures: Dictionary = {}
+var knife_gestures: Dictionary = {}
 var weapons: Array[Node3D] = []
 var models: Dictionary = {}
 var flags: Array[MeshInstance3D] = []
@@ -326,6 +328,8 @@ func _ready() -> void:
 		brass_meshes[pistol] = brass
 	for kind in range(12):
 		sounds.append(make_sound(kind))
+	for variant in 4:
+		sounds.append(WeaponAudio.knife_effect(variant))
 	for weapon: int in Equipment.SUPPRESSED:
 		distant_gun_sounds[weapon] = WeaponAudio.suppressed_shot(weapon, false)
 	for weapon: int in [Equipment.GLOCK, Equipment.M4A4]:
@@ -384,7 +388,9 @@ func make_world() -> void:
 		if slot in Equipment.THROWN:
 			weapon.set_meta("throw_shell", weapon.get_children())
 		var grip := 1 if Equipment.slot_for(slot)==1 else 0
-		if slot==Equipment.DUAL:
+		if slot == Equipment.KNIFE:
+			grip = 1
+		elif slot==Equipment.DUAL:
 			grip = 10
 		elif slot in Equipment.TOOLS:
 			grip = 3
@@ -395,6 +401,12 @@ func make_world() -> void:
 			var parent := weapon.get_node(NodePath(hand.name)) if slot==Equipment.DUAL else weapon
 			hand.reparent(parent,false)
 		hands.free()
+		if slot == Equipment.KNIFE:
+			var sleeves := []
+			for label in ["SupportHand", "Grip20"]:
+				var arm := weapon.get_node(label).get_child(0) as MeshInstance3D
+				sleeves.append([arm, arm.transform, arm.mesh.get_aabb().end.y])
+			weapon.set_meta("sleeves", sleeves)
 	overview()
 
 	# Camera-only meshes must not cast dozens of shadows onto world geometry.
@@ -936,6 +948,8 @@ func make_deploy_interface(root: Control) -> void:
 	team_picker.item_selected.connect(func(_index: int) -> void: sync_spawn_selection())
 	kit.add_child(team_picker)
 	for index in range(Equipment.DEFAULT.size()):
+		if index == 2:
+			kit.add_child(label("%s · %s" % [Preferences.binding_text("knife"), Equipment.NAMES[Equipment.KNIFE]]))
 		kit.add_child(label(Equipment.SLOT_NAMES[index]))
 		var picker := OptionButton.new()
 		for weapon: int in Equipment.SLOTS[index]:
@@ -1118,6 +1132,7 @@ func leave_room() -> void:
 	blood.clear_match()
 	pending_pools.clear()
 	throw_gestures.clear()
+	knife_gestures.clear()
 	for id: int in ragdolls.keys():
 		remove_ragdoll(id)
 	for grenade: Node3D in grenade_models.values():
@@ -1306,7 +1321,9 @@ func update_weapon_label(actor: Dictionary) -> void:
 	elif actor.weapon == Equipment.REVOLVER:
 		name_text += " · %s [%s]" % ["Быстрый" if actor.get("fan",false) else "Удерживай " + Preferences.binding_text("fire"),Preferences.binding_text("fire_mode")]
 	var ammo_text := str(actor.ammo) if actor.weapon in Equipment.THROWN else "%d / %d" % [actor.ammo, actor.reserve]
-	if actor.weapon == Equipment.DRILL:
+	if actor.weapon == Equipment.KNIFE:
+		ammo_text = "%s удар  ·  %s укол" % [Preferences.binding_text("fire"), Preferences.binding_text("aim")]
+	elif actor.weapon == Equipment.DRILL:
 		ammo_text = "%s — ремонт" % Preferences.binding_text("fire")
 	if actor.reload:
 		ammo_text = "перезарядка"
@@ -1322,6 +1339,11 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 		gesture[1] += delta
 		if gesture[1] >= Grenade.GESTURE_SECONDS:
 			throw_gestures.erase(id)
+	for id: int in knife_gestures.keys():
+		var strike: Array = knife_gestures[id]
+		strike[1] += delta
+		if strike[1] >= Knife.duration(strike[0], true) * Arena.TICK:
+			knife_gestures.erase(id)
 	var p: Vector3 = local.p
 	var fallen: bool = local.hp <= 0 or local.down > 0
 	var recovery: bool = local.recover > 0
@@ -1598,13 +1620,16 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 	var presentation_pose := smoothstep(0.0, 0.22, reload_progress) * (1.0 - smoothstep(0.83, 1.0, reload_progress))
 	var stowed := Vector3(0.29, -0.40, -0.29)
 	var rest := Vector3(0.155, -0.20, -0.52) if sidearm else Arena.weapon_rest(false)
-	var gun_pos := rest.lerp(stowed, sprint_pose)
-	var bob := lerpf(0.020, 0.058, sprint_pose)
+	if shown == Equipment.KNIFE:
+		rest = Vector3(0.205, -0.12, -0.52)
+	var carry_sprint := sprint_pose * 0.33 if shown == Equipment.KNIFE else sprint_pose
+	var gun_pos := rest.lerp(stowed, carry_sprint)
+	var bob := lerpf(0.020, 0.058, carry_sprint)
 	gun_pos += Vector3(swing * bob, lift * bob * 0.57 - landing_pose * 0.104, recoil)
 	gun_pos += Vector3(-0.027 * jump_pose, -0.055 * jump_pose, 0.031 * absf(jump_pose))
 	Armory.sample(camera,"reload",reload_progress)
 	gun_pos += gesture_pose.position
-	var gun_rotation := Vector3(-0.54, 0.20, 0.39) * sprint_pose + gesture_pose.rotation
+	var gun_rotation := Vector3(-0.54, 0.20, 0.39) * carry_sprint + gesture_pose.rotation
 	Armory.sample(camera,"switch",weapon_transition.phase)
 	gun_pos += gesture_pose.position
 	gun_rotation += gesture_pose.rotation
@@ -1635,8 +1660,27 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 		var recover := 1.0 - smoothstep(0.30, Grenade.GESTURE_SECONDS, throw_time)
 		gun_pos += Vector3(0.11, -0.26, 0.06) * recover
 		gun_rotation.z += 0.35 * recover
-	weapon_model.position = weapon_model.position.lerp(gun_pos, 1.0 - exp(-delta * 23.0))
-	weapon_model.rotation = weapon_model.rotation.lerp(gun_rotation, 1.0 - exp(-delta * 20.0))
+	var knife_guard := Transform3D.IDENTITY
+	var steady_knife_guard := false
+	if shown == Equipment.KNIFE and not throwing:
+		var strike: Array = knife_gestures.get(multiplayer.get_unique_id(), [])
+		var heavy := not strike.is_empty() and bool(strike[0])
+		var length := Knife.duration(heavy, true) * Arena.TICK
+		Armory.sample(held, "stab" if heavy else "slash", 0.0 if strike.is_empty() else clampf(strike[1] / length, 0.0, 1.0))
+		var swing_pose := held.get_node("Swing") as Node3D
+		gun_rotation += Vector3(0.18, 0.23, -0.32)
+		steady_knife_guard = not heavy
+		# The free hand stays in its own guard pose while the blade crosses the view.
+		knife_guard = Transform3D(Basis.from_euler(gun_rotation), gun_pos)
+		if steady_knife_guard and not strike.is_empty():
+			var time: float = strike[1]
+			var tuck := smoothstep(0.035, 0.12, time) * (1.0 - smoothstep(0.22, 0.38, time))
+			knife_guard.origin += Vector3(-0.094, -0.051, 0.0) * tuck
+		gun_pos += swing_pose.position
+		gun_rotation += swing_pose.rotation
+	var damping := 43.0 if shown == Equipment.KNIFE else 23.0
+	weapon_model.position = weapon_model.position.lerp(gun_pos, 1.0 - exp(-delta * damping))
+	weapon_model.rotation = weapon_model.rotation.lerp(gun_rotation, 1.0 - exp(-delta * damping))
 	weapon_model.visible = weapon_ready and not scope.visible and actor.mount >= 0
 	var display: int = gesture[0] if hand_throw else shown
 	for slot in range(weapons.size()):
@@ -1670,11 +1714,33 @@ func animate_first_person(actor: Dictionary, weapon_ready: bool, gesture: Array,
 		var pull := smoothstep(0.12, 0.37, reload_progress) * (1.0 - smoothstep(0.65, 0.88, reload_progress))
 		var release: float = weapon_transition.hand_release()
 		hand.position = Vector3(0.07, -0.20, 0.20) * pull + Vector3(-0.16, -0.18, 0.17) * release
-		if shown == Equipment.NOVA and reload_progress == 0.0:
+		hand.rotation = Vector3(-0.45, 0.20, -0.29) * pull + Vector3(-0.31, 0.33, -0.50) * release
+		if shown == Equipment.KNIFE:
+			hand.position += Vector3(-0.235, 0.015, 0.015)
+			if steady_knife_guard:
+				hand.global_transform = camera.global_transform * knife_guard * hand.transform
+			elif not throwing:
+				var swing_pose := held.get_node("Swing") as Node3D
+				hand.position -= swing_pose.position * 0.64
+			pose_knife_sleeves(held)
+		elif shown == Equipment.NOVA and reload_progress == 0.0:
 			var pump := held.get_node("ChargingPart") as Node3D
 			hand.position += pump.position - Vector3(pump.get_meta("rest"))
-		hand.rotation = Vector3(-0.45, 0.20, -0.29) * pull + Vector3(-0.31, 0.33, -0.50) * release
 	return aiming
+
+func pose_knife_sleeves(model: Node3D) -> void:
+	var sleeves: Array = model.get_meta("sleeves")
+	for index in sleeves.size():
+		var arm: MeshInstance3D = sleeves[index][0]
+		var rest: Transform3D = sleeves[index][1]
+		var size: float = sleeves[index][2]
+		var side := -1.0 if index == 0 else 1.0
+		var bottom := camera.to_global(Vector3(side * 0.27, -0.37, -0.17))
+		var base := (arm.get_parent() as Node3D).to_local(bottom)
+		var wrist := rest * Vector3(0.0, size, 0.0)
+		var span := wrist - base
+		var turn := Quaternion(rest.basis.y.normalized(), span.normalized())
+		arm.transform = Transform3D((Basis(turn) * rest.basis).scaled_local(Vector3(1.0, span.length() / size, 1.0)), base)
 
 func advance_reload(actor: Dictionary, previous: float, delta: float) -> float:
 	if actor.reload_remaining <= 0:
@@ -1770,7 +1836,7 @@ func render_soldier(id: int, actor: Dictionary, place: Vector3, facing: float, d
 		motion.pose_ladder(rig, place, Forest.ladders[actor.ladder - 1], delta)
 		model.get_meta("weapon").hide()
 	elif not grounded_actor and actor.recover == 0:
-		animate_soldier(model, actor, throw_gestures.get(id, []), delta, audible)
+		animate_soldier(model, actor, throw_gestures.get(id, []), delta, audible, knife_gestures.get(id, []))
 	if actor.mount > 0 and visible_quads.has(actor.mount):
 		var quad: Dictionary = visible_quads[actor.mount]
 		model.position = VehiclePhysics.seat(quad, actor.seat == 1)
@@ -1906,7 +1972,7 @@ func make_carried_template(slot: int) -> Node3D:
 	carried.hide()
 	return carried
 
-func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: float, audible: bool) -> void:
+func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: float, audible: bool, knife: Array = []) -> void:
 	var rig: Node3D = model.get_node("Rig")
 	var motion: RefCounted = model.get_meta("motion")
 	var near := camera.position.distance_squared_to(model.position) < 23.0 * 23.0
@@ -1985,14 +2051,20 @@ func animate_soldier(model: Node3D, actor: Dictionary, gesture: Array, delta: fl
 			bend += 0.17 * (1.0 - running) * (1.0 - handling)
 		forearm.rotation.x = lerpf(forearm.rotation.x, bend + arm_kick * 0.10 * factor, smoothing)
 	if carried.visible:
+		var slash := 0.0
+		var extension := 0.0
+		if shown == Equipment.KNIFE and not knife.is_empty():
+			var impact_time := (Knife.STAB_WINDUP if knife[0] else Knife.SLASH_WINDUP) * Arena.TICK
+			extension = smoothstep(impact_time * 0.12, impact_time, knife[1]) * (1.0 - smoothstep(impact_time + 0.035, impact_time + 0.29, knife[1]))
+			slash = lerpf(-0.82, 0.70, smoothstep(0.025, impact_time + 0.075, knife[1])) * extension if not knife[0] else 0.0
 		var base_tilt: float = actor.pitch * 0.68 - running * 0.48 - lowered * 0.59 - handling * 0.24
 		var right_kick := 0.0 if shown == Equipment.DUAL and actor.dual_left else kick
 		var tilt := clampf(base_tilt + right_kick * 0.16, -0.92, 0.78)
 		var frame := model.global_basis.orthonormalized()
 		var size: Vector3 = carried.get_meta("size")
-		var aim := frame * Basis.from_euler(Vector3(tilt, running * 0.28, running * 0.30)).scaled_local(size)
+		var aim := frame * Basis.from_euler(Vector3(tilt - extension * 0.15, running * 0.28 + slash, running * 0.30 - extension * 0.17)).scaled_local(size)
 		var shoulder := rig.get_node("ArmRight") as Node3D
-		var reach := Vector3(-0.065, -0.10 - lowered * 0.15 - running * 0.07, -0.33).rotated(Vector3.RIGHT, tilt)
+		var reach := Vector3(-0.065, -0.10 - lowered * 0.15 - running * 0.07, -0.33 - extension * 0.15).rotated(Vector3.RIGHT, tilt).rotated(Vector3.UP, slash)
 		motion.hold_foregrip(rig, shoulder.global_position + frame * reach, 1.0, false)
 		var grip := Armory.trigger_grip(shown)
 		var right_wrist := forearm_right.to_global(forearm_right.get_meta("wrist"))
@@ -2577,6 +2649,32 @@ func animate_projectiles(delta: float) -> void:
 		projectile.position = end
 		point_projectile(projectile, velocity)
 		item[1] = velocity
+
+func begin_knife(id: int, heavy: bool, age: float, at: Vector3, own: bool, predicted := false) -> void:
+	var current: Array = knife_gestures.get(id, [])
+	if not predicted and own and not current.is_empty() and current[2] and current[0] == heavy:
+		if absf(float(current[1]) - age) < 0.32:
+			current[2] = false
+			return
+	var rate := Knife.duration(heavy, true) * Arena.TICK
+	if age >= rate:
+		return
+	knife_gestures[id] = [heavy, age, predicted]
+	if own:
+		play_local_sound(13 if heavy else 12, -18.0)
+	else:
+		positional_sound(13 if heavy else 12, at, -23.0)
+
+func knife_impact(at: Vector3, direction: Vector3, heavy: bool) -> void:
+	if camera.position.distance_squared_to(at) > 39.0 * 39.0:
+		return
+	positional_sound(15 if heavy else 14, at, -13.0)
+	blood.knife_spray(at, direction, heavy)
+
+func knife_wall(at: Vector3, direction: Vector3) -> void:
+	positional_sound(2, at, -21.0)
+	if camera.position.distance_squared_to(at) < 18.0 * 18.0:
+		sparks(at - direction * 0.045, -direction, 3, 0.09, Color("#ffe4bb"), 2.8)
 
 func projectile_impact(id: int, target: int, hit: Vector3, direction: Vector3) -> void:
 	remove_projectile(id * 16)

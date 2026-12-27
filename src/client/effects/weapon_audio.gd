@@ -154,3 +154,35 @@ static func make_stream(data: PackedByteArray, rate: int) -> AudioStreamWAV:
 	stream.mix_rate = rate
 	stream.data = data
 	return stream
+
+static func knife_effect(variant: int) -> AudioStreamWAV:
+	var impact := variant >= 2
+	var heavy := variant % 2 == 1
+	var duration := (0.20 if heavy else 0.14) if impact else (0.26 if heavy else 0.19)
+	var count := roundi(SAMPLE_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8271 + variant * 151
+	var low := 0.0
+	var mid := 0.0
+	for index in count:
+		var noise := rng.randf_range(-1.0, 1.0)
+		low = lerpf(low, noise, 0.068)
+		mid = lerpf(mid, noise, 0.31)
+		var time := float(index) / SAMPLE_RATE
+		var progress := time / duration
+		var sample := 0.0
+		if impact:
+			var pitch := 105.0 if heavy else 165.0
+			sample = (low * 1.4 + sin(TAU * time * pitch) * 0.24) * exp(-time * 39.0)
+			sample += (mid - low) * exp(-time * (112.0 if heavy else 135.0)) * 0.66
+		else:
+			var envelope := pow(maxf(0.0, sin(PI * progress)), 2.6 if heavy else 1.8)
+			sample = envelope * ((noise - mid) * 0.21 + (mid - low) * 0.73)
+		data.encode_s16(index * 2, roundi(clampf(sample, -1.0, 1.0) * 27000))
+	var sound := AudioStreamWAV.new()
+	sound.format = AudioStreamWAV.FORMAT_16_BITS
+	sound.mix_rate = SAMPLE_RATE
+	sound.data = data
+	return sound

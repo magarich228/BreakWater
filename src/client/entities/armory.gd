@@ -3,7 +3,7 @@ extends RefCounted
 const Equipment = preload("res://src/shared/equipment.gd")
 
 const FILES := ["ak47","glock","rpg","frag","nova","xm1014","m4a1s","awp","ssg08","deagle","dual",
-	"r8","smoke","molotov","mounted","vss","ump","mg3","flash","ammo","medkit","drill","usp","m4a4","tec9","p90","mac10"]
+	"r8","smoke","molotov","mounted","vss","ump","mg3","flash","ammo","medkit","drill","usp","m4a4","tec9","p90","mac10","knife"]
 static var templates: Dictionary[int,PackedScene] = {}
 
 static func build(_view: Node3D, parent: Node3D, slot: int) -> Node3D:
@@ -65,6 +65,8 @@ static func support_grip(slot: int) -> Vector3:
 	return Vector3(-0.025, -0.068, -0.37 if slot in Equipment.SHOTGUNS else -0.28)
 
 static func trigger_grip(slot: int) -> Vector3:
+	if slot == Equipment.KNIFE:
+		return Vector3(0, -0.087, 0.06)
 	if slot == Equipment.P90 or slot == Equipment.MAC10:
 		return Vector3(0, -0.092, -0.026 if slot == Equipment.P90 else 0.006)
 	if Equipment.slot_for(slot) == 1:
