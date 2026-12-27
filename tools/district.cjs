@@ -18,10 +18,25 @@ node('Microdistrict','Node3D','')
 for(let n of ['Spawns','Flags','Stairs','Mounts','Ladders','Glass'])node(n)
 const paint=c=>res('ShaderMaterial','shader = ExtResource("weather")\nshader_parameter/tint = Color('+c.match(/../g).map(x=>parseInt(x,16)/255)+',1)')
 const mat=c=>res('StandardMaterial3D','albedo_color = Color('+c.match(/../g).map(x=>parseInt(x,16)/255)+ (c.length===6?',1)':')\ntransparency = 1\ncull_mode = 2\nmetallic_specular = 0.62\nroughness = 0.24'))
-let violetLightCount=0
-function violetLight(at){
- node('VioletLight'+violetLightCount++,'OmniLight3D','.',at,
-  'light_color = Color(0.59,0.16,1,1)\nlight_energy = 1.65\nomni_range = 3.8\nomni_attenuation = 1.65')
+const fixtures = node('Fixtures')
+let fixtureCount = 0
+function pendant(at, ceilingY, violet=false, distant=false) {
+ const fixture = node('Pendant'+fixtureCount++, 'Node3D', fixtures, at)
+ const bulbColor = violet ? '0.68,0.29,1,1' : '1,0.87,0.66,1'
+ const bulbMaterial = res('StandardMaterial3D',
+  'albedo_color = Color('+bulbColor+')\nemission_enabled = true\nemission = Color('+bulbColor+')\nemission_energy_multiplier = 1.7')
+ const bulb = res('SphereMesh','radius = 0.057\nheight = 0.114\nradial_segments = 8\nrings = 4\nmaterial = '+bulbMaterial)
+ const metal = res('StandardMaterial3D','albedo_color = Color(0.15,0.14,0.13,1)\nroughness = 0.86')
+ const socket = res('CylinderMesh','top_radius = 0.037\nbottom_radius = 0.037\nheight = 0.062\nradial_segments = 8\nmaterial = '+metal)
+ const length = Math.max(0.1,Number((ceilingY-at[1]-0.08).toFixed(3)))
+ const cord = res('CylinderMesh','top_radius = 0.009\nbottom_radius = 0.009\nheight = '+length+'\nradial_segments = 5\nmaterial = '+metal)
+ node('Bulb','MeshInstance3D',fixture,[0,0,0],'cast_shadow = 0\nmesh = '+bulb)
+ node('Socket','MeshInstance3D',fixture,[0,0.062,0],'cast_shadow = 0\nmesh = '+socket)
+ node('Cord','MeshInstance3D',fixture,[0,0.08+length/2,0],'cast_shadow = 0\nmesh = '+cord)
+ node('Light','OmniLight3D',fixture,[0,-0.045,0],
+  'light_color = Color('+(violet ? '0.63,0.23,1,1' : '1,0.83,0.63,1')+')\nlight_energy = '+(distant ? 2.25 : (violet ? 3.0 : 1.45))+
+  '\nomni_range = '+(distant ? 1.6 : (violet ? 3.65 : 3.35))+'\nomni_attenuation = 1.45'+
+  (violet && !distant ? '\nshadow_enabled = true' : ''))
 }
 let group, batches
 function begin(n){group=node(n,'StaticBody3D','.',[0,0,0],'collision_layer = 2');batches={}}
@@ -133,8 +148,28 @@ for(let s of [-1,1]){
  }
  for(let k=0;k<9;k++){
  let x=k*13-52,h=14+6*Math.cos(k)
- box(x,h/2,62*s,12,h,10,'535862',false)
- for(let i=2;i<h;i+=3)for(let j=-4;j<=4;j+=2)box(x+j,i,56.9*s,1.3,1.4,.13,(i+j+k*2+s)%23===0?'c64eff':(i+j+k)%7?'303743':'ffbd66',false)
+ box(x,h/2,62.5*s,12,h,9.0,'535862',false)
+ box(x,0.28,57.1*s,12,0.56,0.30,'535862',false)
+ // Cut the decorative façade around recessed windows with real fixtures.
+ for(let i=2;i+0.66<h;i+=3){
+  box(x,i-1.08,57.1*s,12,0.92,0.30,'535862',false)
+  box(x,i+1.08,57.1*s,12,0.92,0.30,'535862',false)
+  for(let j=-5;j<=5;j+=2)box(x+j,i,57.1*s,j===-5||j===5?1.36:0.72,1.28,0.30,'535862',false)
+  for(let j=-4;j<=4;j+=2){
+   const violet=(i+j+k*2+s)%23===0
+   const lit=violet || (k%2===0 && (i+j*2+k+s)%11===0)
+   if(lit){
+    box(x+j,i-0.64,57.55*s,1.31,0.11,0.98,'8b8276',false)
+    box(x+j,i+0.64,57.55*s,1.31,0.11,0.98,'8b8276',false)
+    node('BackdropPane'+serial++,'MeshInstance3D','.',[x+j,i,56.93*s],
+      'cast_shadow = 0\nmesh = '+res('BoxMesh','size = Vector3(1.28,1.25,0.04)\nmaterial = '+mat('aab9c750')))
+    pendant([x+j,i+0.25,57.32*s],i+0.61,violet,true)
+   }else box(x+j,i,57.02*s,1.28,1.25,0.09,'303743',false)
+  }
+ }
+ const highest = 2+3*Math.floor((h-2.67)/3)
+ const remainder = h-highest-1.54
+ if(remainder>0)box(x,h-remainder/2,57.1*s,12,remainder,0.30,'535862',false)
  }
  for(let x of [6,31]){
  box(x*s,.012,0,6,.024,65,'494748',false)
@@ -201,7 +236,7 @@ for(let s of [-1,1]){
  }
  for(let f=0;f<=5;f++){
  begin((s<0?'West':'East')+f)
- if(f<5 && f%2===0)for(let z of [-19,0,19])node('HallLight'+serial++,'OmniLight3D','.',[X(0),f*3+2.63,z],'light_color = Color(1,0.82,0.59,1)\nlight_energy = 0.53\nomni_range = 4.5')
+ if(f<5 && f%2===0)for(let z of [-19,0,19])pendant([X(0),f*3+2.44,z],f*3+2.8)
  let Y=f*3
  function B(u,y,z,...args){box(X(u),Y+y,z,...args)}
  if(f){
@@ -209,8 +244,11 @@ for(let s of [-1,1]){
  for(let [z,w] of [[0,20],[-19,10],[19,10]])B(4.5,-.1,z,7,.2,w,grey)
  }
  for(let z of [-24,24]){
- if((f===1||f===3)&&z===24*s||f===2&&z===-24*s){
- const u=f===2?-4:4, width=1.84
+ const nearEnd = z===24*s
+ const endWindow = nearEnd ? [1,3,4].includes(f) : [2,3].includes(f)
+ if(endWindow){
+ const u = !nearEnd || f===4 ? -4 : 4
+ const width = 1.84
  const left=u-width/2, right=u+width/2
  B((-8+left)/2,1.5,z,left+8,3,.25,grey)
  B((8+right)/2,1.5,z,8-right,3,.25,grey)
@@ -242,7 +280,7 @@ for(let s of [-1,1]){
  B(-9.75,.48,z,.13,.96,3.48,accent)
  for(let j of [-1,0,1])B(-9.75,1.82,z+j*.96,.14,1.72,.055,cream,false)
  const violet = (s<0 && f===2 && z===-2) || (s>0 && f===3 && z===14)
- if(violet)violetLight([X(-9.02),Y+2.1,z])
+ if(violet || (f===1 && z===-18*s))pendant([X(-8.66),Y+2.1,z-0.34],Y+2.68,violet)
  const balconyMesh = res('BoxMesh','size = Vector3(0.04,1.72,3.42)\nmaterial = '+mat('aab9c763'))
  node('Balcony'+serial++,'MeshInstance3D','Glass',[X(-9.75),Y+1.82,z],'cast_shadow = 0\nmesh = '+balconyMesh)
  continue
@@ -253,7 +291,8 @@ for(let s of [-1,1]){
  B(u,.71,z,.44,.07,2.58,cream,false)
  B(u,1.47,z+.62,.09,1.5,.06,cream,false)
  const violet = u>0 && ((s<0 && f===3 && z===6) || (s>0 && f===2 && z===-10))
- if(violet)violetLight([X(u-0.8),Y+1.92,z])
+ const warm = (u===-8 && f===1 && z===6*s) || (u===8 && f===3 && z===-14*s)
+ if(violet || warm)pendant([X(u-Math.sign(u)*1.17),Y+2.05,z+0.25],Y+2.78,violet)
  const paneMesh = res('BoxMesh','size = Vector3(0.04,1.5,2.48)\nmaterial = '+mat('aab9c750'))
  node('Pane'+serial++,'MeshInstance3D','Glass',[X(u),Y+1.47,z],'cast_shadow = 0\nmesh = '+paneMesh)
 
@@ -280,8 +319,8 @@ for(let s of [-1,1]){
  // Offset cross walls break up the long centre corridor.
  if(f>0&&f!=2)for(let z of (f%2?[-8,2,16]:[-16,-3,8])){
  let side=(z<0?-1:1)*s
- B(side*.87,1.18,z,1.42,2.36,.27,wood)
- for(let k=0;k<4;k++)B(side*.87,.28+k*.52,z+.15,1.24,.43,.08,'5e473b',false)
+ B(side*1.04,1.18,z,.91,2.36,.27,wood)
+ for(let k=0;k<4;k++)B(side*1.04,.28+k*.52,z+.15,.77,.43,.08,'5e473b',false)
  }
  for(let z of [-16,-8,0,8,16]){
  B(-5,1.5,z,6.85,3,.18,cream)

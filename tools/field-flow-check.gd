@@ -1,6 +1,7 @@
 extends SceneTree
 const Room = preload("res://src/server/match_room.gd")
 const A = Room.Arena
+const Index = preload("res://src/shared/maps/map_index.gd")
 
 func _initialize():
 	run.call_deferred()
@@ -36,8 +37,24 @@ func run() -> void:
 	assert(room.smoke_blocks(from,smoke+Vector3.UP*0.9))
 	assert(room.bot_sees_target(a,from,smoke+Vector3.UP*0.9,false))
 	assert(not room.bot_sees_target(a,from,smoke+Vector3.UP*0.9+Vector3.FORWARD*2.0,false))
-	assert(A.body_blocked(Vector3(8,0,13),A.CROUCH_HEIGHT))
-	assert(not A.body_blocked(Vector3(8,0,13),A.body_height(2)))
+	var trench := preload("res://src/shared/scenes/maps/trenches.tscn").instantiate()
+	var tank: Node3D = trench.get_node("BattlefieldDetails/TankWreck")
+	var under_tank := tank.position
+	under_tank.y = A.ground(under_tank.x,under_tank.z)
+	assert(A.body_blocked(under_tank, A.CROUCH_HEIGHT))
+	for offset in range(-10, 11):
+		var feet := under_tank + Vector3.BACK * (offset * 0.25)
+		feet.y = A.ground(feet.x, feet.z)
+		assert(not A.body_blocked(feet, A.body_height(2)))
+	for prop: Node3D in trench.get_node("BattlefieldDetails").get_children():
+		if prop == tank:
+			assert_grounded(tank.get_node("TankTrack140/Collision"))
+			assert_grounded(tank.get_node("TankTrack149/Collision"))
+		else:
+			assert_grounded(prop.get_node("Collision"))
+	for segment in ["Boards41", "Boards110"]:
+		assert_grounded(trench.get_node("Structures/%s/Collision" % segment))
+	trench.free()
 	var rail := AABB()
 	for entry in A.Trench.structures:
 		var candidate: AABB = entry[0]
@@ -66,5 +83,13 @@ func run() -> void:
 			break
 	print("Rail recovery ",pinned," -> ",result)
 	assert(result.is_finite() and result.distance_to(pinned)<1.9)
-	print("PASS squad distribution, close smoke visibility, crawl under tank and pinned ragdoll recovery")
+	print("PASS squad distribution, close smoke visibility, grounded props, crawl under tank and pinned ragdoll recovery")
 	quit()
+
+func assert_grounded(collision: CollisionShape3D) -> void:
+	var pose := Index.world_pose(collision)
+	var size: Vector3 = collision.shape.size
+	for x in [-0.5, 0.0, 0.5]:
+		for z in [-0.5, 0.0, 0.5]:
+			var bottom := pose * (size * Vector3(x, -0.5, z))
+			assert(bottom.y <= A.ground(bottom.x, bottom.z) + 0.025, String(collision.get_parent().name))

@@ -3,9 +3,8 @@
 [ext_resource type="ConcavePolygonShape3D" path="res://src/shared/maps/trench_collision.res" id="TerrainShape"]
 [ext_resource type="ArrayMesh" path="res://src/shared/maps/trench_surface.res" id="TerrainVisual"]
 
-[sub_resource type="StandardMaterial3D" id="MudSandbag"]
-albedo_color = Color(0.37,0.33,0.24,1)
-roughness = 0.96
+[ext_resource type="PackedScene" path="res://src/shared/scenes/maps/trench_sandbags.tscn" id="Sandbags"]
+[ext_resource type="PackedScene" path="res://src/shared/scenes/maps/trench_dead_tree.tscn" id="DeadTree"]
 
 [sub_resource type="StandardMaterial3D" id="BurnedSteel"]
 albedo_color = Color(0.21,0.24,0.18,1)
@@ -13,46 +12,6 @@ roughness = 0.86
 
 [sub_resource type="StandardMaterial3D" id="BurnedTrack"]
 albedo_color = Color(0.153,0.137,0.115,1)
-
-[sub_resource type="StandardMaterial3D" id="DeadTree"]
-albedo_color = Color(0.254,0.21,0.17,1)
-
-[sub_resource type="BoxMesh" id="Battle0"]
-size = Vector3(2.5, 0.7, 0.58)
-material = SubResource("MudSandbag")
-
-[sub_resource type="BoxShape3D" id="Battle0Shape"]
-size = Vector3(2.5, 0.7, 0.58)
-
-[sub_resource type="CapsuleMesh" id="Battle1"]
-radius = 0.23
-height = 0.89
-radial_segments = 8
-rings = 3
-material = SubResource("MudSandbag")
-
-[sub_resource type="BoxMesh" id="Battle2"]
-size = Vector3(0.32, 3.8, 0.29)
-material = SubResource("DeadTree")
-
-[sub_resource type="BoxShape3D" id="Battle2Shape"]
-size = Vector3(0.32, 3.8, 0.29)
-
-[sub_resource type="BoxMesh" id="Battle3"]
-size = Vector3(1.3, 0.14, 0.12)
-material = SubResource("DeadTree")
-
-[sub_resource type="BoxMesh" id="Battle4"]
-size = Vector3(1.1300000000000001, 0.14, 0.12)
-material = SubResource("DeadTree")
-
-[sub_resource type="BoxMesh" id="Battle5"]
-size = Vector3(0.96, 0.14, 0.12)
-material = SubResource("DeadTree")
-
-[sub_resource type="BoxMesh" id="Battle6"]
-size = Vector3(0.79, 0.14, 0.12)
-material = SubResource("DeadTree")
 
 [sub_resource type="BoxMesh" id="Battle7"]
 size = Vector3(0.58, 0.82, 4.4)
@@ -370,10 +329,10 @@ size = Vector3(0.19, 1.26, 2.35)
 size = Vector3(0.19, 1.26, 2.35)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_lajjr"]
-size = Vector3(0.19, 1.26, 2.35)
+size = Vector3(0.19, 2.02746, 2.35)
 
 [sub_resource type="BoxMesh" id="BoxMesh_knen0"]
-size = Vector3(0.19, 1.26, 2.35)
+size = Vector3(0.19, 2.02746, 2.35)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_hdx8g"]
 size = Vector3(0.19, 1.26, 2.35)
@@ -772,10 +731,10 @@ size = Vector3(0.19, 1.26, 2.35)
 size = Vector3(0.19, 1.26, 2.35)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_2xrqu"]
-size = Vector3(0.19, 1.26, 2.35)
+size = Vector3(0.19, 2.18516, 2.35)
 
 [sub_resource type="BoxMesh" id="BoxMesh_86u73"]
-size = Vector3(0.19, 1.26, 2.35)
+size = Vector3(0.19, 2.18516, 2.35)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_sexwq"]
 size = Vector3(0.19, 1.26, 2.35)
@@ -6151,7 +6110,7 @@ material_override = SubResource("StandardMaterial3D_jinfc")
 mesh = SubResource("BoxMesh_ldh1k")
 
 [node name="Boards41" type="StaticBody3D" parent="Structures" unique_id=913029274]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34.03, -1.5276753, -25.8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34.03, -1.91141, -25.8)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "boards"
@@ -7032,7 +6991,7 @@ material_override = SubResource("StandardMaterial3D_jinfc")
 mesh = SubResource("BoxMesh_v1w0r")
 
 [node name="Boards110" type="StaticBody3D" parent="Structures" unique_id=710053511]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.03, -1.5276753, 25.8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34.03, -1.99026, 25.8)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "boards"
@@ -10870,1078 +10829,224 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.8, 0, -2.1500015)
 
 [node name="BattlefieldDetails" type="Node3D" parent="."]
 
-[node name="BagCover0" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(-17, 0.28, 5.5)
+[node name="WestForwardDugout" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(-17, -0.11216, 5.5)
+
+[node name="WestCrossTrench" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(-20, -0.13972, -7.5)
+
+[node name="WestNorthTraverse" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(-26, -0.145, -11)
+rotation = Vector3(0, 1.5708, 0)
+
+[node name="WestRadioApproach" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(-9.5, -0.0788, -14.5)
+
+[node name="WestOuterTurn" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(-36.5, -0.0266, 24)
+rotation = Vector3(0, 1.5708, 0)
+
+[node name="EastForwardDugout" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(17, -0.11216, -5.5)
+rotation = Vector3(0, 3.14159, 0)
+
+[node name="EastCrossTrench" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(20, -0.13972, 7.5)
+rotation = Vector3(0, 3.14159, 0)
+
+[node name="EastNorthTraverse" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(26, -0.145, 11)
+rotation = Vector3(0, 4.71239, 0)
+
+[node name="EastRadioApproach" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(9.5, -0.0788, 14.5)
+rotation = Vector3(0, 3.14159, 0)
+
+[node name="EastOuterTurn" parent="BattlefieldDetails" instance=ExtResource("Sandbags")]
+position = Vector3(36.5, -0.0266, -24)
+rotation = Vector3(0, 4.71239, 0)
+
+[node name="WestDeadTree1" parent="BattlefieldDetails" instance=ExtResource("DeadTree")]
+position = Vector3(-23, -0.0948, -19)
+rotation = Vector3(0, 0.62, 0)
+scale = Vector3(1, 1, 1)
+
+[node name="WestDeadTree2" parent="BattlefieldDetails" instance=ExtResource("DeadTree")]
+position = Vector3(-40.5, -0.0052, -14.5)
+rotation = Vector3(0, 2.67, 0)
+scale = Vector3(0.88, 0.88, 0.88)
+
+[node name="WestDeadTree3" parent="BattlefieldDetails" instance=ExtResource("DeadTree")]
+position = Vector3(-42, -0.0562, 24)
+rotation = Vector3(0, -0.38, 0)
+scale = Vector3(1.12, 1.12, 1.12)
+
+[node name="WestDeadTree4" parent="BattlefieldDetails" instance=ExtResource("DeadTree")]
+position = Vector3(-13, -0.1054, 29.5)
+rotation = Vector3(0, 1.45, 0)
+scale = Vector3(0.78, 0.78, 0.78)
+
+[node name="EastDeadTree1" parent="BattlefieldDetails" instance=ExtResource("DeadTree")]
+position = Vector3(23, -0.0948, 19)
+rotation = Vector3(0, 2.78, 0)
+scale = Vector3(1, 1, 1)
+
+[node name="EastDeadTree2" parent="BattlefieldDetails" instance=ExtResource("DeadTree")]
+position = Vector3(40.5, -0.0052, 14.5)
+rotation = Vector3(0, 4.83, 0)
+scale = Vector3(0.88, 0.88, 0.88)
+
+[node name="EastDeadTree3" parent="BattlefieldDetails" instance=ExtResource("DeadTree")]
+position = Vector3(42, -0.0562, -24)
+rotation = Vector3(0, 1.78, 0)
+scale = Vector3(1.12, 1.12, 1.12)
+
+[node name="EastDeadTree4" parent="BattlefieldDetails" instance=ExtResource("DeadTree")]
+position = Vector3(13, -0.1054, -29.5)
+rotation = Vector3(0, 3.61, 0)
+scale = Vector3(0.78, 0.78, 0.78)
+
+[node name="TankWreck" type="Node3D" parent="BattlefieldDetails"]
+position = Vector3(14.5, -0.024, 14.5)
+
+[node name="TankTrack140" type="StaticBody3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(-1, 0.41, 0)
 rotation = Vector3(0, 0, 0)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "sand"
 
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover0"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover0"]
-mesh = SubResource("Battle0")
-
-[node name="Bag1" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-17.84, 0.23, 5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag2" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-17.74, 0.51, 5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag3" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-17.84, 0.79, 5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag4" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-17, 0.23, 5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag5" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-16.9, 0.51, 5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag6" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-17, 0.79, 5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag7" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-16.16, 0.23, 5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag8" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-16.06, 0.51, 5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag9" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-16.16, 0.79, 5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="BagCover10" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(-21, 0.28, -7)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover10"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover10"]
-mesh = SubResource("Battle0")
-
-[node name="Bag11" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-21.84, 0.23, -7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag12" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-21.74, 0.51, -7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag13" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-21.84, 0.79, -7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag14" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-21, 0.23, -7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag15" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-20.9, 0.51, -7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag16" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-21, 0.79, -7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag17" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-20.16, 0.23, -7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag18" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-20.06, 0.51, -7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag19" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-20.16, 0.79, -7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="BagCover20" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(-29, 0.28, -11)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover20"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover20"]
-mesh = SubResource("Battle0")
-
-[node name="Bag21" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-29.84, 0.23, -11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag22" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-29.74, 0.51, -11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag23" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-29.84, 0.79, -11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag24" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-29, 0.23, -11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag25" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-28.9, 0.51, -11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag26" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-29, 0.79, -11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag27" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-28.16, 0.23, -11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag28" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-28.06, 0.51, -11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag29" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-28.16, 0.79, -11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="BagCover30" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(-9, 0.28, -17)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover30"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover30"]
-mesh = SubResource("Battle0")
-
-[node name="Bag31" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-9.84, 0.23, -17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag32" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-9.74, 0.51, -17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag33" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-9.84, 0.79, -17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag34" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-9, 0.23, -17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag35" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-8.9, 0.51, -17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag36" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-9, 0.79, -17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag37" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-8.16, 0.23, -17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag38" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-8.06, 0.51, -17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag39" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-8.16, 0.79, -17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="BagCover40" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(-34, 0.28, 24)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover40"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover40"]
-mesh = SubResource("Battle0")
-
-[node name="Bag41" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-34.84, 0.23, 24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag42" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-34.74, 0.51, 24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag43" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-34.84, 0.79, 24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag44" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-34, 0.23, 24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag45" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-33.9, 0.51, 24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag46" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-34, 0.79, 24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag47" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-33.16, 0.23, 24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag48" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-33.059999999999995, 0.51, 24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag49" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-33.16, 0.79, 24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Tree50" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(-23, 1.65, -19)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/Tree50"]
-shape = SubResource("Battle2Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/Tree50"]
-mesh = SubResource("Battle2")
-
-[node name="Branch51" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-22.51, 1.5, -19)
-rotation = Vector3(0, 0, 0)
-mesh = SubResource("Battle3")
-
-[node name="Branch52" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-23.51, 1.93, -19)
-rotation = Vector3(0, 1.6, 0)
-mesh = SubResource("Battle4")
-
-[node name="Branch53" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-22.51, 2.36, -19)
-rotation = Vector3(0, 3.2, 0)
-mesh = SubResource("Battle5")
-
-[node name="Branch54" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-23.51, 2.79, -19)
-rotation = Vector3(0, 4.800000000000001, 0)
-mesh = SubResource("Battle6")
-
-[node name="Tree55" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(-38, 1.65, -16)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/Tree55"]
-shape = SubResource("Battle2Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/Tree55"]
-mesh = SubResource("Battle2")
-
-[node name="Branch56" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-37.51, 1.5, -16)
-rotation = Vector3(0, 0, 0)
-mesh = SubResource("Battle3")
-
-[node name="Branch57" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-38.51, 1.93, -16)
-rotation = Vector3(0, 1.6, 0)
-mesh = SubResource("Battle4")
-
-[node name="Branch58" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-37.51, 2.36, -16)
-rotation = Vector3(0, 3.2, 0)
-mesh = SubResource("Battle5")
-
-[node name="Branch59" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-38.51, 2.79, -16)
-rotation = Vector3(0, 4.800000000000001, 0)
-mesh = SubResource("Battle6")
-
-[node name="Tree60" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(-42, 1.65, 24)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/Tree60"]
-shape = SubResource("Battle2Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/Tree60"]
-mesh = SubResource("Battle2")
-
-[node name="Branch61" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-41.51, 1.5, 24)
-rotation = Vector3(0, 0, 0)
-mesh = SubResource("Battle3")
-
-[node name="Branch62" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-42.51, 1.93, 24)
-rotation = Vector3(0, 1.6, 0)
-mesh = SubResource("Battle4")
-
-[node name="Branch63" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-41.51, 2.36, 24)
-rotation = Vector3(0, 3.2, 0)
-mesh = SubResource("Battle5")
-
-[node name="Branch64" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-42.51, 2.79, 24)
-rotation = Vector3(0, 4.800000000000001, 0)
-mesh = SubResource("Battle6")
-
-[node name="Tree65" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(-13, 1.65, 32)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/Tree65"]
-shape = SubResource("Battle2Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/Tree65"]
-mesh = SubResource("Battle2")
-
-[node name="Branch66" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-12.51, 1.5, 32)
-rotation = Vector3(0, 0, 0)
-mesh = SubResource("Battle3")
-
-[node name="Branch67" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-13.51, 1.93, 32)
-rotation = Vector3(0, 1.6, 0)
-mesh = SubResource("Battle4")
-
-[node name="Branch68" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-12.51, 2.36, 32)
-rotation = Vector3(0, 3.2, 0)
-mesh = SubResource("Battle5")
-
-[node name="Branch69" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(-13.51, 2.79, 32)
-rotation = Vector3(0, 4.800000000000001, 0)
-mesh = SubResource("Battle6")
-
-[node name="BagCover70" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(17, 0.28, -5.5)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover70"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover70"]
-mesh = SubResource("Battle0")
-
-[node name="Bag71" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(16.16, 0.23, -5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag72" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(16.26, 0.51, -5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag73" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(16.16, 0.79, -5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag74" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(17, 0.23, -5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag75" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(17.1, 0.51, -5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag76" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(17, 0.79, -5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag77" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(17.84, 0.23, -5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag78" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(17.94, 0.51, -5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag79" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(17.84, 0.79, -5.5)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="BagCover80" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(21, 0.28, 7)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover80"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover80"]
-mesh = SubResource("Battle0")
-
-[node name="Bag81" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(20.16, 0.23, 7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag82" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(20.26, 0.51, 7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag83" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(20.16, 0.79, 7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag84" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(21, 0.23, 7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag85" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(21.1, 0.51, 7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag86" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(21, 0.79, 7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag87" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(21.84, 0.23, 7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag88" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(21.94, 0.51, 7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag89" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(21.84, 0.79, 7)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="BagCover90" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(29, 0.28, 11)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover90"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover90"]
-mesh = SubResource("Battle0")
-
-[node name="Bag91" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(28.16, 0.23, 11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag92" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(28.26, 0.51, 11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag93" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(28.16, 0.79, 11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag94" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(29, 0.23, 11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag95" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(29.1, 0.51, 11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag96" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(29, 0.79, 11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag97" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(29.84, 0.23, 11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag98" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(29.94, 0.51, 11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag99" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(29.84, 0.79, 11)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="BagCover100" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.28, 17)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover100"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover100"]
-mesh = SubResource("Battle0")
-
-[node name="Bag101" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(8.16, 0.23, 17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag102" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(8.26, 0.51, 17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag103" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(8.16, 0.79, 17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag104" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.23, 17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag105" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9.1, 0.51, 17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag106" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.79, 17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag107" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9.84, 0.23, 17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag108" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9.94, 0.51, 17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag109" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9.84, 0.79, 17)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="BagCover110" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(34, 0.28, -24)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/BagCover110"]
-shape = SubResource("Battle0Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/BagCover110"]
-mesh = SubResource("Battle0")
-
-[node name="Bag111" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(33.16, 0.23, -24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag112" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(33.26, 0.51, -24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag113" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(33.16, 0.79, -24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag114" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(34, 0.23, -24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag115" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(34.1, 0.51, -24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag116" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(34, 0.79, -24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag117" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(34.84, 0.23, -24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag118" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(34.940000000000005, 0.51, -24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Bag119" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(34.84, 0.79, -24)
-rotation = Vector3(0, 0, 0)
-rotation = Vector3(0,0,1.57079632679)
-mesh = SubResource("Battle1")
-
-[node name="Tree120" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(23, 1.65, 19)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/Tree120"]
-shape = SubResource("Battle2Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/Tree120"]
-mesh = SubResource("Battle2")
-
-[node name="Branch121" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(23.49, 1.5, 19)
-rotation = Vector3(0, 0, 0)
-mesh = SubResource("Battle3")
-
-[node name="Branch122" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(22.49, 1.93, 19)
-rotation = Vector3(0, 1.6, 0)
-mesh = SubResource("Battle4")
-
-[node name="Branch123" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(23.49, 2.36, 19)
-rotation = Vector3(0, 3.2, 0)
-mesh = SubResource("Battle5")
-
-[node name="Branch124" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(22.49, 2.79, 19)
-rotation = Vector3(0, 4.800000000000001, 0)
-mesh = SubResource("Battle6")
-
-[node name="Tree125" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(38, 1.65, 16)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/Tree125"]
-shape = SubResource("Battle2Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/Tree125"]
-mesh = SubResource("Battle2")
-
-[node name="Branch126" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(38.49, 1.5, 16)
-rotation = Vector3(0, 0, 0)
-mesh = SubResource("Battle3")
-
-[node name="Branch127" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(37.49, 1.93, 16)
-rotation = Vector3(0, 1.6, 0)
-mesh = SubResource("Battle4")
-
-[node name="Branch128" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(38.49, 2.36, 16)
-rotation = Vector3(0, 3.2, 0)
-mesh = SubResource("Battle5")
-
-[node name="Branch129" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(37.49, 2.79, 16)
-rotation = Vector3(0, 4.800000000000001, 0)
-mesh = SubResource("Battle6")
-
-[node name="Tree130" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(42, 1.65, -24)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/Tree130"]
-shape = SubResource("Battle2Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/Tree130"]
-mesh = SubResource("Battle2")
-
-[node name="Branch131" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(42.49, 1.5, -24)
-rotation = Vector3(0, 0, 0)
-mesh = SubResource("Battle3")
-
-[node name="Branch132" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(41.49, 1.93, -24)
-rotation = Vector3(0, 1.6, 0)
-mesh = SubResource("Battle4")
-
-[node name="Branch133" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(42.49, 2.36, -24)
-rotation = Vector3(0, 3.2, 0)
-mesh = SubResource("Battle5")
-
-[node name="Branch134" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(41.49, 2.79, -24)
-rotation = Vector3(0, 4.800000000000001, 0)
-mesh = SubResource("Battle6")
-
-[node name="Tree135" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(13, 1.65, -32)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/Tree135"]
-shape = SubResource("Battle2Shape")
-
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/Tree135"]
-mesh = SubResource("Battle2")
-
-[node name="Branch136" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(13.49, 1.5, -32)
-rotation = Vector3(0, 0, 0)
-mesh = SubResource("Battle3")
-
-[node name="Branch137" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(12.49, 1.93, -32)
-rotation = Vector3(0, 1.6, 0)
-mesh = SubResource("Battle4")
-
-[node name="Branch138" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(13.49, 2.36, -32)
-rotation = Vector3(0, 3.2, 0)
-mesh = SubResource("Battle5")
-
-[node name="Branch139" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(12.49, 2.79, -32)
-rotation = Vector3(0, 4.800000000000001, 0)
-mesh = SubResource("Battle6")
-
-[node name="TankTrack140" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(7, 0.41, 13)
-rotation = Vector3(0, 0, 0)
-collision_layer = 2
-collision_mask = 0
-metadata/kind = "sand"
-
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/TankTrack140"]
+[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/TankWreck/TankTrack140"]
 shape = SubResource("Battle7Shape")
 
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/TankTrack140"]
+[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck/TankTrack140"]
 mesh = SubResource("Battle7")
 
-[node name="Tread141" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(7, 0.825, 11.07)
+[node name="Tread141" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(-1, 0.825, -1.93)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread142" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(7, 0.825, 11.61)
+[node name="Tread142" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(-1, 0.825, -1.39)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread143" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(7, 0.825, 12.15)
+[node name="Tread143" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(-1, 0.825, -0.85)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread144" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(7, 0.825, 12.690000000000001)
+[node name="Tread144" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(-1, 0.825, -0.31)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread145" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(7, 0.825, 13.23)
+[node name="Tread145" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(-1, 0.825, 0.23)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread146" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(7, 0.825, 13.77)
+[node name="Tread146" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(-1, 0.825, 0.77)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread147" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(7, 0.825, 14.31)
+[node name="Tread147" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(-1, 0.825, 1.31)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread148" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(7, 0.825, 14.850000000000001)
+[node name="Tread148" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(-1, 0.825, 1.85)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="TankTrack149" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.41, 13)
+[node name="TankTrack149" type="StaticBody3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(1, 0.41, 0)
 rotation = Vector3(0, 0, 0)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "sand"
 
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/TankTrack149"]
+[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/TankWreck/TankTrack149"]
 shape = SubResource("Battle7Shape")
 
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/TankTrack149"]
+[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck/TankTrack149"]
 mesh = SubResource("Battle7")
 
-[node name="Tread150" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.825, 11.07)
+[node name="Tread150" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(1, 0.825, -1.93)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread151" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.825, 11.61)
+[node name="Tread151" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(1, 0.825, -1.39)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread152" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.825, 12.15)
+[node name="Tread152" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(1, 0.825, -0.85)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread153" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.825, 12.690000000000001)
+[node name="Tread153" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(1, 0.825, -0.31)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread154" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.825, 13.23)
+[node name="Tread154" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(1, 0.825, 0.23)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread155" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.825, 13.77)
+[node name="Tread155" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(1, 0.825, 0.77)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread156" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.825, 14.31)
+[node name="Tread156" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(1, 0.825, 1.31)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="Tread157" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(9, 0.825, 14.850000000000001)
+[node name="Tread157" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(1, 0.825, 1.85)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle8")
 
-[node name="TankHull158" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(8, 1.13, 13)
+[node name="TankHull158" type="StaticBody3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(0, 1.13, 0)
 rotation = Vector3(0, 0, 0)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "sand"
 
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/TankHull158"]
+[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/TankWreck/TankHull158"]
 shape = SubResource("Battle9Shape")
 
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/TankHull158"]
+[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck/TankHull158"]
 mesh = SubResource("Battle9")
 
-[node name="TankTurret159" type="StaticBody3D" parent="BattlefieldDetails"]
-position = Vector3(8.07, 1.78, 12.76)
+[node name="TankTurret159" type="StaticBody3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(0.07, 1.78, -0.24)
 rotation = Vector3(0, 0.19, 0)
 collision_layer = 2
 collision_mask = 0
 metadata/kind = "sand"
 
-[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/TankTurret159"]
+[node name="Collision" type="CollisionShape3D" parent="BattlefieldDetails/TankWreck/TankTurret159"]
 shape = SubResource("Battle10Shape")
 
-[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/TankTurret159"]
+[node name="Model" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck/TankTurret159"]
 mesh = SubResource("Battle10")
 
-[node name="BrokenBarrel160" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(8.65, 1.73, 11.27)
+[node name="BrokenBarrel160" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(0.65, 1.73, -1.73)
 rotation = Vector3(0, -0.28, 0)
 mesh = SubResource("Battle11")
 
-[node name="TurretHatch161" type="MeshInstance3D" parent="BattlefieldDetails"]
-position = Vector3(8.29, 2.21, 13.07)
+[node name="TurretHatch161" type="MeshInstance3D" parent="BattlefieldDetails/TankWreck"]
+position = Vector3(0.29, 2.21, 0.07)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Battle12")

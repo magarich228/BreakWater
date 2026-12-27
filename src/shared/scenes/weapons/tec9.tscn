@@ -383,20 +383,23 @@ position = Vector3(0, 0.048, -0.165)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Shape24")
 
-[node name="Part35" type="MeshInstance3D" parent="."]
-position = Vector3(-0.014, 0.069, 0.044)
+[node name="RearSightLeft" type="MeshInstance3D" parent="."]
+position = Vector3(-0.014, 0.0645, 0.044)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Shape25")
 
-[node name="Part36" type="MeshInstance3D" parent="."]
-position = Vector3(0.014, 0.069, 0.044)
+[node name="RearSightRight" type="MeshInstance3D" parent="."]
+position = Vector3(0.014, 0.0645, 0.044)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Shape25")
 
-[node name="Part37" type="MeshInstance3D" parent="."]
+[node name="FrontSight" type="MeshInstance3D" parent="."]
 position = Vector3(0, 0.064, -0.165)
 rotation = Vector3(0, 0, 0)
 mesh = SubResource("Shape26")
+
+[node name="SightLine" type="Marker3D" parent="."]
+position = Vector3(0, 0.077, 0)
 
 [node name="AnimationPlayer" type="AnimationPlayer" parent="."]
 libraries/ = SubResource("Actions")

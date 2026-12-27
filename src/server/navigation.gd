@@ -7,6 +7,8 @@ const Vehicle = preload("res://src/shared/entities/vehicle_sim.gd")
 const GRID_LIMIT := int(Layout.LIMIT)
 const LEVELS := [0.0, 3.0, 6.0]
 static var jump_links := {}
+static var district_stair_nodes := {}
+static var district_stair_points: Dictionary[Vector3,Vector3i] = {}
 static var graphs: Dictionary = {}
 static var driving_graphs: Dictionary = {}
 static var walkable_regions: Dictionary[int, PackedVector3Array] = {}
@@ -20,7 +22,7 @@ class TrenchGraph extends AStar3D:
 		var sheltered := (from.y + to.y) * 0.5 < -1.05
 		return from.distance_to(to) * (1.72 if sheltered == prefer_surface else 1.0)
 
-static func path(from: Vector3, to: Vector3, flames: Array[Vector3] = [], prefer_surface: bool = false) -> PackedVector3Array:
+static func path(from: Vector3, to: Vector3, flames: Array[Vector3] = [], prefer_surface: bool = false, stair_load: Dictionary = {}) -> PackedVector3Array:
 	var graph := walking_graph()
 	if graph is TrenchGraph:
 		graph.prefer_surface = prefer_surface
@@ -38,10 +40,29 @@ static func path(from: Vector3, to: Vector3, flames: Array[Vector3] = [], prefer
 					break
 	var start := graph.get_closest_point(from)
 	var end := graph.get_closest_point(to)
+	# Apply the room's temporary costs only to the stair nodes in this search.
+	if Arena.map_id == Arena.DISTRICT:
+		for key: Vector3i in stair_load:
+			var weight := 1.0 + minf(float(stair_load[key]), 4.0) * 2.0
+			for node_id: int in district_stair_nodes.get(key, []):
+				graph.set_point_weight_scale(node_id, weight)
 	var route := graph.get_point_path(start, end, true) if start >= 0 and end >= 0 else PackedVector3Array()
+	if Arena.map_id == Arena.DISTRICT:
+		for key: Vector3i in stair_load:
+			for node_id: int in district_stair_nodes.get(key, []):
+				graph.set_point_weight_scale(node_id, 1.0)
 	for node: int in disabled:
 		graph.set_point_disabled(node, false)
 	return route
+
+static func first_district_stair(route: PackedVector3Array) -> Vector3i:
+	for i in range(1,route.size()):
+		if absf(route[i].y-route[i-1].y)<0.06:
+			continue
+		var stair: Vector3i = district_stair_points.get(route[i],district_stair_points.get(route[i-1],Vector3i.ZERO))
+		if stair!=Vector3i.ZERO:
+			return stair
+	return Vector3i.ZERO
 
 # Build once before accepting clients. First route requests must not block active rooms.
 static func warm_up() -> void:
@@ -202,6 +223,11 @@ static func link_buildings(nav: AStar3D, layout: Script) -> void:
 				at.y = Arena.floor_height(at, at.y + Arena.STEP_HEIGHT + Arena.FLOOR_EPSILON, 0.10)
 				var id := nav.get_available_point_id()
 				nav.add_point(id, at)
+				if layout == Arena.District:
+					# Every flight in the same stairwell shares its entrance.
+					var key := Vector3i(signi(roundi(start.x)), 0, signi(roundi(start.z)))
+					district_stair_nodes.get_or_add(key, []).append(id)
+					district_stair_points[at] = key
 				if previous >= 0:
 					nav.connect_points(previous, id)
 				else:

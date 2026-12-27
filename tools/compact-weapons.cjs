@@ -13,16 +13,16 @@ function build(name, layout, magAt, chargeAt, topLoad=false) {
  function node(id,type,parent,fields=''){
   nodes += '[node name="'+id+'" type="'+type+'"'+(parent?' parent="'+parent+'"':'')+']\n'+fields+'\n\n'
  }
- function piece(kind,desc,pos,color,rot=[0,0,0],parent='.') {
+ function piece(kind,desc,pos,color,rot=[0,0,0],parent='.',name='') {
   const colorKey=color.join(',')
   if(!materials.has(colorKey))materials.set(colorKey,resource('StandardMaterial3D','Material'+materials.size,
    'albedo_color = Color('+color.join(',')+',1)\nroughness = 0.57'))
   const key=kind+desc+colorKey
   if(!meshes.has(key))meshes.set(key,resource(kind,'Shape'+meshes.size,desc+'\nmaterial = '+materials.get(colorKey)))
-  node('Part'+(++count),'MeshInstance3D',parent,
+  node(name || 'Part'+(++count),'MeshInstance3D',parent,
    'position = '+v(pos)+'\nrotation = '+v(rot)+'\nmesh = '+meshes.get(key))
  }
- function box(dim,pos,color,rot,parent){piece('BoxMesh','size = '+v(dim),pos,color,rot,parent)}
+ function box(dim,pos,color,rot,parent,name){piece('BoxMesh','size = '+v(dim),pos,color,rot,parent,name)}
  function tube(radius,length,pos,color,parent,rotation=[Math.PI/2,0,0]){
   piece('CylinderMesh','top_radius = '+radius+'\nbottom_radius = '+radius+'\nheight = '+length+'\nradial_segments = 12',pos,color,rotation,parent)
  }
@@ -40,7 +40,7 @@ function build(name, layout, magAt, chargeAt, topLoad=false) {
  node(name,'Node3D','')
  node('ReloadPart','Node3D','.','position = '+v(magAt))
  node('ChargingPart','Node3D','.','position = '+v(chargeAt))
- layout(box,tube,arc)
+ layout(box,tube,arc,node)
  function track(path,times,points,index){
   const k='tracks/'+index+'/'
   return k+'type = "value"\n'+k+'imported = false\n'+k+'enabled = true\n'+k+'path = NodePath("'+path+'")\n'+k+'interp = 1\n'+k+'loop_wrap = true\n'+k+'keys = {\n'+
@@ -59,7 +59,7 @@ function build(name, layout, magAt, chargeAt, topLoad=false) {
  node('AnimationPlayer','AnimationPlayer','.','libraries/ = '+library)
  fs.writeFileSync('src/shared/scenes/weapons/'+name+'.tscn','[gd_scene format=3]\n\n'+resources+nodes.trimEnd()+'\n')
 }
-build('tec9',(box,tube,arc)=>{
+build('tec9',(box,tube,arc,node)=>{
  box([0.055,0.048,0.198],[0,-0.011,-0.028],steel)
  tube(0.028,0.211,[0,0.018,-0.033],steel)
  tube(0.028,0.146,[0,0.017,-0.153],edge)
@@ -74,8 +74,15 @@ build('tec9',(box,tube,arc)=>{
  box([0.021,0.017,0.018],[0,0,0],dark,[0,0,0],'ChargingPart')
  box([0.038,0.018,0.022],[0,0.050,0.044],steel)
  box([0.023,0.017,0.018],[0,0.048,-0.165],steel)
- for(let side of [-1,1])box([0.009,0.025,0.016],[side*0.014,0.069,0.044],dark)
- box([0.008,0.026,0.012],[0,0.064,-0.165],glow)
+ const sightHeight = 0.077
+ const rearPostHeight = 0.025
+ const frontPostHeight = 0.026
+ for(let side of [-1,1]){
+  box([0.009,rearPostHeight,0.016],[side*0.014,sightHeight-rearPostHeight/2,0.044],dark,
+   [0,0,0],'.',side<0?'RearSightLeft':'RearSightRight')
+ }
+ box([0.008,frontPostHeight,0.012],[0,sightHeight-frontPostHeight/2,-0.165],glow,[0,0,0],'.','FrontSight')
+ node('SightLine','Marker3D','.','position = '+v([0,sightHeight,0]))
 },[0,-0.075,-0.052],[0.031,0.023,-0.025])
 build('p90',(box,tube,arc)=>{
  box([0.085,0.068,0.51],[0,0.006,-0.09],polymer)

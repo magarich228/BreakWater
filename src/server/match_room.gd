@@ -2271,8 +2271,11 @@ func squad_flank(id: int, actor: Dictionary, goal: int, point: Vector3) -> Vecto
 		actor.squad_until = tick+900+posmod(id*23,200)
 		actor.squad_lane = -1
 		actor.squad_stage = 0
-		actor.squad_nav_until = tick+480
-		if point.distance_squared_to(p)<100 or p.y>2.0:
+		var above_ground := p.y > 2.0
+		actor.squad_nav_until = tick + (900 if above_ground else 480)
+		# An objective upstairs in the same building is best reached from inside.
+		var indoor_goal := map_id == Arena.DISTRICT and point.y > 2.0 and signf(p.x) == signf(point.x)
+		if point.distance_squared_to(p) < 100.0 or (above_ground and (map_id != Arena.DISTRICT or indoor_goal)):
 			return Vector3.INF
 		var occupied := [0,0,0]
 		for peer: int in actors:
@@ -2512,6 +2515,30 @@ func window_step(actor: Dictionary, goal: Vector3) -> Array:
 		return [1|Arena.JUMP|Arena.CROUCH,heading,0.0]
 	return []
 
+func stair_load_for(actor: Dictionary, goal_index: int) -> Dictionary:
+	var load_by_stair := {}
+	if map_id != Arena.DISTRICT or mode == Rules.DEATHMATCH:
+		return load_by_stair
+	# Keep committed bots on their staircase until they clear it. A route
+	# interrupted by combat stops counting after a short grace period.
+	var current: Vector3i = actor.get("nav_stair", Vector3i.ZERO)
+	var position: Vector3 = actor.p
+	if (current != Vector3i.ZERO and absf(position.z - current.z * 12.0) < 1.9
+			and absf(position.x) > 19.0 and absf(position.x) < 25.2):
+		return load_by_stair
+	# During an active capture, the pressure of a concentrated push pays off.
+	var contested := (goal_index >= 0 and goal_index < owners.size()
+		and absf(progress[goal_index]) > 0.1 and absf(progress[goal_index]) < 0.92)
+	for ally: Dictionary in actors.values():
+		if ally.number == actor.number or ally.team != actor.team or ally.hp <= 0 or ally.down or ally.waiting:
+			continue
+		var entrance: Vector3i = ally.get("nav_stair", Vector3i.ZERO)
+		if entrance == Vector3i.ZERO or tick >= ally.get("nav_stair_until", 0):
+			continue
+		var weight := 0.45 if contested and ally.nav_goal == goal_index else 1.0
+		load_by_stair[entrance] = load_by_stair.get(entrance, 0.0) + weight
+	return load_by_stair
+
 func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) -> Array:
 	var position: Vector3 = actor.p
 	var delta := point - position
@@ -2534,7 +2561,7 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 		actor.nav_point = point
 		var overground := map_id == Arena.TRENCH_MAP and ((goal_index >= 10 and goal_index != BOT_HUNT_GOAL)
 			or posmod(int(actor.number) + int(actor.get("hunt_visit", 0)), 3) == 1)
-		actor.path = PackedVector3Array() if close else Navigation.path(position, point, [], overground)
+		actor.path = PackedVector3Array() if close else Navigation.path(position, point, [], overground, stair_load_for(actor, goal_index))
 		new_path = true
 	var path: PackedVector3Array = actor.path
 	while not path.is_empty() and (position - path[0]).slide(Vector3.UP).length_squared() < 0.26 and absf(position.y - path[0].y) < 0.48:
@@ -2546,6 +2573,11 @@ func bot_walk(actor: Dictionary, point: Vector3, goal_index: int, sprint: bool) 
 				path = path.slice(index)
 				break
 	actor.path = path
+	if map_id == Arena.DISTRICT:
+		if new_path or close:
+			actor.nav_stair = Navigation.first_district_stair(path)
+		if actor.get("nav_stair", Vector3i.ZERO) != Vector3i.ZERO:
+			actor.nav_stair_until = tick + 75
 	if not close and not path.is_empty():
 		delta = path[0] - position
 		if map_id == Arena.DISTRICT:

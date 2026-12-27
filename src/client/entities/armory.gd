@@ -40,7 +40,6 @@ static func sight_profile(slot: int) -> Vector3:
 		Equipment.REVOLVER: return Vector3(0.101, 0.072, -0.246)
 		Equipment.VSS: return Vector3(0.086, 0.071, -0.610)
 		Equipment.UMP: return Vector3(0.094, 0.071, -0.377)
-		Equipment.TEC9: return Vector3(0.087, 0.067, -0.165)
 		Equipment.P90: return Vector3(0.105, 0.070, -0.327)
 		Equipment.MAC10: return Vector3(0.076, 0.064, -0.128)
 		Equipment.MG3: return Vector3(0.109, 0.071, -0.693)
@@ -50,7 +49,8 @@ static func sight_profile(slot: int) -> Vector3:
 		_: return Vector3(0.081, 0.076, -0.158)
 
 static func aim_point(model: Node3D, slot: int) -> Vector3:
-	var mount := Vector3(0.0, sight_profile(slot).x, 0.0)
+	var marker := model.get_node_or_null("SightLine") as Marker3D
+	var mount := marker.position if marker else Vector3(0.0, sight_profile(slot).x, 0.0)
 	return mount * model.scale
 
 static func support_grip(slot: int) -> Vector3:

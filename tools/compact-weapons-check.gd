@@ -16,6 +16,8 @@ func _initialize():
 		var mount := Node3D.new()
 		root.add_child(mount)
 		var model := Armory.build(null,mount,weapon)
+		if weapon == Gear.TEC9:
+			check_tec9_sight(model)
 		var mag := model.get_node("ReloadPart") as Node3D
 		var seated := mag.position
 		Armory.pose_reload(model,weapon,0.48)
@@ -49,7 +51,36 @@ func _initialize():
 			room.step_actor(1,actor,[slot,0.0,0.0])
 		assert(actor.magazines[weapon]==capacity)
 		print("PASS ",Gear.NAMES[weapon]," loadout, tick cadence, held trigger, reload, magazine animation and SFX variants")
+		if weapon == Gear.TEC9:
+			check_tec9_shot_center(room, actor)
 	var walking := func(w): return Gear.spread(w,false,0,4.0,false,Vector2.ZERO)
 	assert(walking.call(Gear.TEC9)<walking.call(Gear.GLOCK))
 	assert(Gear.damage_falloff(Gear.MAC10,45)<Gear.damage_falloff(Gear.P90,45))
 	quit()
+
+func check_tec9_sight(model: Node3D) -> void:
+	var point := Armory.aim_point(model, Gear.TEC9)
+	for piece in ["FrontSight", "RearSightLeft", "RearSightRight"]:
+		var post: MeshInstance3D = model.get_node(piece)
+		var top := (post.transform * post.mesh.get_aabb()).end.y
+		assert(is_equal_approx(top * model.scale.y, point.y), piece)
+	assert(is_zero_approx(point.x))
+	print("PASS Tec-9 front and rear sights line up with the ADS axis")
+
+func check_tec9_shot_center(room: Room, actor: Dictionary) -> void:
+	actor.yaw = 0.6
+	actor.pitch = 0.21
+	actor.planar = Vector2.ZERO
+	actor.v = 0.0
+	var intended := A.direction(actor.yaw, actor.pitch)
+	var mean := Vector3.ZERO
+	for sequence in range(128):
+		actor.ack = sequence + 1
+		actor.shots_fired = 0
+		actor.kick = Vector2.ZERO
+		actor.pressure = 0.0
+		room.shoot(1, actor, true)
+		mean += Vector3(room.projectiles.pop_back().velocity).normalized()
+	var error := mean.normalized().angle_to(intended)
+	print("Tec-9 mean first-shot offset in radians: ", error)
+	assert(error < 0.0013)
