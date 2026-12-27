@@ -38,8 +38,10 @@ static func ensure(id: int) -> void:
 		F.index_roads()
 		for pos in points(root.get_node("Flanking")):
 			F.flank_waypoints.append(Vector2(pos.x,pos.z))
-		for pos in points(root.get_node("Vehicles")):
-			F.atv_spawns.append(Vector2(pos.x,pos.z))
+		for marker: Marker3D in root.get_node("Vehicles").get_children():
+			var pose := world_pose(marker)
+			F.atv_spawns.append(Vector2(pose.origin.x, pose.origin.z))
+			F.atv_headings.append(pose.basis.get_euler().y)
 	layout.FLAGS.assign(points(root.get_node("Flags")))
 	bases[id] = points(root.get_node("Spawns"))
 	for spawn in root.get_node("Spawns").get_children():

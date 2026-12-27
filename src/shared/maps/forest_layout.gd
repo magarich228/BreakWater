@@ -7,6 +7,7 @@ const BASE_NAMES := ["Склад", "Общежитие", "Радиовышка",
 static var roads: Array = []
 static var flank_waypoints: Array[Vector2] = []
 static var atv_spawns: Array[Vector2] = []
+static var atv_headings: Array[float] = []
 static var hulls: Dictionary[AABB, Hull] = {}
 static var FLAGS: Array[Vector3] = []
 static var objects: Array = []

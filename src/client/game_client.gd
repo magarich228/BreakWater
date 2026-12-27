@@ -63,7 +63,7 @@ var block_fire_until_release := false
 var map_id := 0
 var local_quad: Dictionary = {}
 var previous_quad: Dictionary = {}
-var quad_angle_error := Vector3.ZERO
+var quad_angle_error := Quaternion.IDENTITY
 var rendered_quad: Dictionary = {}
 var aim_kick := Vector2.ZERO
 var pattern_step := 0
@@ -475,16 +475,17 @@ func reconcile(authority: Dictionary, ack: int, quads: Dictionary) -> void:
 	else:
 		previous_prediction = local.p
 	if not local_quad.is_empty() and local_quad.id == old_quad.get("id", 0) and not fresh:
-		var error := Vector3(old_quad.pitch - local_quad.pitch, angle_difference(local_quad.yaw, old_quad.yaw),
-			old_quad.roll - local_quad.roll)
-		quad_angle_error = (quad_angle_error + error).limit_length(0.7)
+		var before := Vehicle.orientation(old_quad).get_rotation_quaternion()
+		var predicted := Vehicle.orientation(local_quad).get_rotation_quaternion()
+		var error := (before * predicted.inverse()).normalized()
+		var total := (quad_angle_error * error).normalized()
+		var angle := Quaternion.IDENTITY.angle_to(total)
+		quad_angle_error = Quaternion.IDENTITY.slerp(total, minf(1.0, 0.7 / maxf(angle, 0.001)))
 		if not previous_quad.is_empty():
-			previous_quad.pitch -= error.x
-			previous_quad.yaw -= error.y
-			previous_quad.roll -= error.z
+			Vehicle.set_orientation(previous_quad, Basis(error.inverse()) * Vehicle.orientation(previous_quad))
 	else:
 		previous_quad = local_quad.duplicate()
-		quad_angle_error = Vector3.ZERO
+		quad_angle_error = Quaternion.IDENTITY
 
 func reset_match() -> void:
 	room_code = ""
@@ -517,7 +518,7 @@ func reset_match() -> void:
 	block_fire_until_release = false
 	local_quad.clear()
 	previous_quad.clear()
-	quad_angle_error = Vector3.ZERO
+	quad_angle_error = Quaternion.IDENTITY
 	rendered_quad.clear()
 	aim_kick = Vector2.ZERO
 	aim_pressure = 0.0
@@ -738,7 +739,10 @@ func simulate_input(keys: int, heading: float) -> void:
 		Vehicle.step(local_quad, keys)
 		local.p = Vehicle.seat(local_quad, false)
 	elif local.mount == 0:
-		Arena.move(local, keys, heading,view.glass_bits)
+		var previous: Vector3 = local.p
+		Arena.move(local, keys, heading, view.glass_bits)
+		if not frames.is_empty() and not frames.back().quads.is_empty():
+			Vehicle.block_walk(local, previous, frames.back().quads)
 
 func _process(delta: float) -> void:
 	view.refresh_fps(delta)
@@ -777,19 +781,16 @@ func _process(delta: float) -> void:
 	if later.tick != earlier.tick:
 		blend = (render_tick - earlier.tick) / float(later.tick - earlier.tick)
 	correction *= exp(-delta * lerpf(10.0,18.0,smoothstep(0.08,0.60,correction.length())))
-	quad_angle_error *= exp(-delta * 14.0)
+	quad_angle_error = quad_angle_error.slerp(Quaternion.IDENTITY, 1.0 - exp(-delta * 14.0))
 	var fraction := Engine.get_physics_interpolation_fraction()
 	var predicted_offset: Vector3 = (previous_prediction - local.p) * (1.0 - fraction)
 	var visual_quad := local_quad.duplicate()
 	if not visual_quad.is_empty():
 		visual_quad.p += correction + predicted_offset
+		var basis := Vehicle.orientation(local_quad)
 		if not previous_quad.is_empty():
-			visual_quad.yaw = lerp_angle(previous_quad.yaw, local_quad.yaw, fraction)
-			visual_quad.pitch = lerpf(previous_quad.pitch, local_quad.pitch, fraction)
-			visual_quad.roll = lerpf(previous_quad.roll, local_quad.roll, fraction)
-		visual_quad.pitch += quad_angle_error.x
-		visual_quad.yaw += quad_angle_error.y
-		visual_quad.roll += quad_angle_error.z
+			basis = Vehicle.orientation(previous_quad).slerp(basis, fraction)
+		Vehicle.set_orientation(visual_quad, Basis(quad_angle_error) * basis)
 		smooth_quad(visual_quad, delta)
 	else:
 		rendered_quad.clear()
@@ -815,7 +816,5 @@ func smooth_quad(quad: Dictionary, delta: float) -> void:
 	if velocity.length_squared() > 2.25 and offset.length_squared() < 0.49 and movement.dot(velocity) < 0.0:
 		movement = movement.slide(velocity.normalized())
 	quad.p = Vector3(rendered_quad.p) + movement
-	quad.yaw = lerp_angle(rendered_quad.yaw, quad.yaw, weight)
-	quad.pitch = lerpf(rendered_quad.pitch, quad.pitch, weight)
-	quad.roll = lerpf(rendered_quad.roll, quad.roll, weight)
+	Vehicle.set_orientation(quad, Vehicle.orientation(rendered_quad).slerp(Vehicle.orientation(quad), weight))
 	rendered_quad = quad.duplicate()

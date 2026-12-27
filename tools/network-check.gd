@@ -93,6 +93,8 @@ func moving_target(first: Node, second: Node, room: RefCounted, shooter_id: int)
 
 func compact_sync(first: Node, second: Node, room: RefCounted, id: int, weapon: int) -> void:
 	first.set_physics_process(false)
+	# Let input datagrams already in flight clear before injecting a command.
+	await create_timer(0.13).timeout
 	var actor: Dictionary = room.actors[id]
 	var sidearm := weapon == Host.Equipment.TEC9
 	actor.loadout = [0,weapon,3,19] if sidearm else [weapon,1,3,19]
@@ -115,6 +117,50 @@ func compact_sync(first: Node, second: Node, room: RefCounted, id: int, weapon: 
 	assert(second.view.service_shots[weapon].size()==3)
 	print("PASS ENet equip, fire command and replicated weapon id ",Host.Equipment.NAMES[weapon])
 	first.set_physics_process(true)
+
+func vehicle_sync(first: Node, second: Node, room: RefCounted, id: int) -> void:
+	var vehicle := Host.MatchRoom.Vehicle
+	var quad: Dictionary = room.vehicles[1]
+	var player: Dictionary = room.actors[id]
+	var origin: Vector3 = quad.p
+	player.p = origin + vehicle.orientation(quad).x * 1.65
+	player.p.y = Arena.ground(player.p.x, player.p.z)
+	player.v = 0.0
+	player.last_interact = room.tick - 30
+	await until(func():return first.local.p.distance_to(player.p) < 0.4,"quad side position")
+	var aim := origin + Vector3.UP * 0.19 - Arena.sight_position(player, 0.0)
+	var look := Vector2(atan2(-aim.x, -aim.z), asin(aim.normalized().y))
+	first.interact_request.rpc_id(1, first.generation, look)
+	await until(func():return first.local.mount == 1 and second.frames.back().actors[id].mount == 1,"quad side boarding")
+	assert(not first.local_quad.is_empty())
+	await drive_forward(first, quad.yaw)
+	await until(func():return quad.p.distance_to(origin) > 2.5,"quad moving on server")
+	await until(func():return second.frames.back().quads[1].p.distance_to(origin) > 2.3,"quad movement replication")
+	assert(first.local_quad.p.distance_to(quad.p) < 1.2)
+	player.last_interact = room.tick - 16
+	first.interact_request.rpc_id(1, first.generation, look)
+	await until(func():return first.local.mount == 0,"quad dismount")
+	assert(not vehicle.blocks_walker(quad, player.p, Arena.STANDING_HEIGHT))
+	print("PASS ENet quad side boarding, driving prediction, remote movement and dismount")
+
+func drive_forward(client: Node, heading: float) -> void:
+	client.set_physics_process(false)
+	for i in 46:
+		await physics_frame
+		client.previous_prediction = client.local.p
+		client.previous_quad = client.local_quad.duplicate()
+		client.simulate_input(1, heading)
+		client.command_id += 1
+		client.pending.append([client.command_id,1,heading,0.0,false,0,[]])
+		var packet := StreamPeerBuffer.new()
+		for index in range(maxi(0, client.pending.size() - 6), client.pending.size()):
+			var command: Array = client.pending[index]
+			packet.put_u32(command[0])
+			packet.put_u16(command[1])
+			packet.put_16(roundi(wrapf(command[2], -PI, PI) * 32767 / PI))
+			packet.put_16(0)
+			packet.put_u32(0)
+		client.receive_input.rpc_id(1,client.generation,packet.data_array)
 
 func run():
 	var host: Node = session("LocalServer",Host.new())
@@ -174,6 +220,9 @@ func run():
 				return
 		if map < 3:
 			await compact_sync(first,second,room,id,[Host.Equipment.TEC9,Host.Equipment.P90,Host.Equipment.MAC10][map])
+		if map == 1:
+			await vehicle_sync(first,second,room,id)
+			first.set_physics_process(true)
 		if map == Arena.DISTRICT:
 			assert(first.view.flags.size()==8)
 			first.view.show_elimination([id,2,"Игрок","Бот",0,true,Vector3.ZERO,0,1],id)

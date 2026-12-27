@@ -82,7 +82,7 @@ func _init(capacity: int, seconds: int = 3, allowed: int = Equipment.ALL, chosen
 	if map_id == 1:
 		for index in range(Forest.atv_spawns.size()):
 			var at: Vector2 = Forest.atv_spawns[index]
-			var yaw := -1.0 if at.x < 0 else 2.1
+			var yaw := Forest.atv_headings[index]
 			var point := Vector3(at.x, 0, at.y)
 			point.y = Vehicle.ground_wheels(point, yaw)
 			vehicles[index + 1] = Vehicle.make(index + 1, point, yaw)
@@ -385,7 +385,7 @@ func advance() -> void:
 		if command.is_empty():
 			var held: int = actor.last_keys if tick - actor.last_command_tick <= 3 else 0
 			if actor.mount == 0 and (body_world == null or not actor.down):
-				Arena.move(actor, held & ~Arena.JUMP, actor.yaw,broken)
+				walk_actor(actor, held & ~Arena.JUMP)
 			else:
 				actor.drive_keys = held
 		else:
@@ -569,22 +569,14 @@ func interact(id: int, look: Vector2) -> void:
 	var picked := 0
 	var passenger := false
 	for quad: Dictionary in vehicles.values():
-		if quad.hp <= 0:
+		var rightable := Vehicle.can_right(quad)
+		if not rightable and (not Vehicle.can_board(quad) or (quad.driver != 0 and quad.passenger != 0)):
 			continue
-		for seat_index in range(2):
-			var rider: int = quad.driver if seat_index == 0 else quad.passenger
-			if rider != 0:
-				continue
-			var at := Vehicle.seat(quad, seat_index == 1) + Vector3.UP * 0.63
-			var aim := at - eye
-			var distance := aim.length()
-			var alignment := aim.normalized().dot(forward)
-			var score := distance * 0.35 + aim.cross(forward).length() * 2.9
-			if (distance < 3.65 and alignment > 0.49 and score < nearest
-					and Arena.world_hit(eye, at).is_equal_approx(at)):
-				nearest = score
-				picked = quad.id
-				passenger = seat_index == 1
+		var score := Vehicle.use_score(quad, actor.p, eye, forward)
+		if score < nearest:
+			nearest = score
+			picked = quad.id
+			passenger = quad.driver != 0
 	var mounts := Arena.gun_mounts()
 	for index in range(mounts.size()):
 		if gun_seats.has(index + 1):
@@ -596,13 +588,33 @@ func interact(id: int, look: Vector2) -> void:
 				and Arena.world_hit(eye, at).is_equal_approx(at)):
 			nearest = score
 			picked = -index - 1
-	if picked != 0:
+	if picked > 0 and Vehicle.can_right(vehicles[picked]):
+		right_quad(vehicles[picked])
+	elif picked != 0:
 		mount_actor(id, actor, picked, 1 if passenger else 0)
+
+func right_quad(quad: Dictionary) -> void:
+	var p: Vector3 = quad.p
+	var yaw: float = quad.yaw
+	p.y = Vehicle.ground_wheels(p, yaw)
+	for offset: Vector3 in Vehicle.WHEELS:
+		var feet := p + offset.rotated(Vector3.UP, yaw)
+		feet.y = Arena.ground(feet.x, feet.z)
+		if Arena.body_blocked(feet, 1.40, 0.27):
+			return
+	var upright := Vehicle.make(quad.id, p, yaw)
+	for actor: Dictionary in actors.values():
+		if actor.hp > 0 and not actor.mount and Vehicle.blocks_walker(upright, actor.p, Arena.body_height(actor.stance)):
+			return
+	for property in [&"p", &"yaw", &"pitch", &"roll", &"velocity", &"air", &"speed", &"steer", &"turn_rate", &"pitch_rate", &"roll_rate"]:
+		quad[property] = upright[property]
+	quad.parked_ticks = 0
 
 func mount_actor(id: int, actor: Dictionary, mount_id: int, seat_index: int) -> void:
 	actor.mount = mount_id
 	actor.seat = seat_index
 	actor.drive_keys = 0
+	actor.vehicle_support = false
 	actor.stance = 0
 	actor.sprint = false
 	actor.reload = 0
@@ -624,27 +636,69 @@ func mount_actor(id: int, actor: Dictionary, mount_id: int, seat_index: int) -> 
 			actor.pitch = 0.0
 		actor.weapon = Equipment.MG
 
-func dismount(id: int, actor: Dictionary, find_exit: bool) -> void:
+func quad_exit(quad: Dictionary, forced: bool) -> Vector3:
+	var center: Vector3 = quad.p
+	var yaw: float = quad.yaw
+	for radius: float in [1.50, 2.00, 2.65, 3.25]:
+		for angle: float in [PI / 2.0, -PI / 2.0, PI, 0.0, PI * 0.25, -PI * 0.25, PI * 0.75, -PI * 0.75]:
+			var at := center + Arena.direction(yaw + angle, 0.0) * radius
+			at.y = maxf(center.y - 0.80, Arena.floor_height(at, center.y + 0.30))
+			if Arena.body_blocked(at, Arena.STANDING_HEIGHT):
+				continue
+			var from := center + Vector3.UP * 0.43
+			var to := at + Vector3.UP * 0.43
+			if not Arena.world_hit(from, to).is_equal_approx(to):
+				continue
+			var occupied := false
+			for other: Dictionary in vehicles.values():
+				if Vehicle.blocks_walker(other, at, Arena.STANDING_HEIGHT):
+					occupied = true
+					break
+			if not occupied:
+				return at
+		if not forced:
+			break
+	if forced:
+		# An upturned quad in a narrow gap may have no side exit.
+		var above := center + Vector3.UP * 1.36
+		if not Vehicle.blocks_walker(quad, above, Arena.STANDING_HEIGHT) and not Arena.body_blocked(above, Arena.STANDING_HEIGHT):
+			return above
+	return Vector3.INF
+
+func dismount(id: int, actor: Dictionary, find_exit: bool, forced := false) -> void:
 	var mount_id: int = actor.mount
 	if mount_id == 0:
 		return
 	if mount_id > 0:
 		var quad: Dictionary = vehicles[mount_id]
+		if find_exit:
+			var exit := quad_exit(quad, forced)
+			if not exit.is_finite() and not forced:
+				return
+			if exit.is_finite():
+				actor.p = exit
 		quad["driver" if quad.driver == id else "passenger"] = 0
 	else:
 		gun_seats.erase(-mount_id)
 		actor.weapon = Equipment.first_weapon(actor.loadout, slot_mask)
+		if find_exit:
+			for offset: Vector3 in [Vector3(1.38,0,0.5), Vector3(-1.38,0,0.5), Vector3(0,0,1.8), Vector3(0,0,-1.65)]:
+				var at: Vector3 = actor.p + offset.rotated(Vector3.UP, actor.yaw)
+				at.y = Arena.floor_height(at, at.y + 0.30)
+				if not Arena.body_blocked(at, Arena.STANDING_HEIGHT):
+					actor.p = at
+					break
 	actor.mount = 0
 	actor.seat = 0
 	actor.drive_keys = 0
+	actor.vehicle_support = false
 	actor.planar = Vector2.ZERO
-	if find_exit:
-		for offset in [Vector3(1.38, 0, 0.5), Vector3(-1.38, 0, 0.5), Vector3(0, 0, 1.8), Vector3(0, 0, -1.65)]:
-			var at: Vector3 = actor.p + offset.rotated(Vector3.UP, actor.yaw)
-			at.y = Arena.floor_height(at, at.y + 0.30)
-			if not Arena.body_blocked(at, Arena.body_height(0)):
-				actor.p = at
-				break
+
+func walk_actor(actor: Dictionary, keys: int) -> void:
+	var previous: Vector3 = actor.p
+	Arena.move(actor, keys, actor.yaw, broken)
+	if not vehicles.is_empty() and not actor.down:
+		Vehicle.block_walk(actor, previous, vehicles)
 
 func update_vehicles() -> void:
 	for id: int in vehicles:
@@ -654,19 +708,42 @@ func update_vehicles() -> void:
 				vehicles[id] = Vehicle.make(id, quad.spawn, quad.start_yaw)
 			continue
 		var driver: Dictionary = actors.get(quad.driver, {})
+		var unoccupied: bool = quad.driver == 0 and quad.passenger == 0
+		var settled := unoccupied and Vehicle.world_velocity(quad).length_squared() < 0.0064 \
+			and Vehicle.spin_velocity(quad).length_squared() < 0.01
+		var quiet_ticks := int(quad.get("parked_ticks", 0)) + 1 if settled else 0
+		quad.parked_ticks = quiet_ticks
+		if quiet_ticks > 25:
+			continue
 		var control: int = driver.get("drive_keys", Arena.JUMP if absf(quad.speed) < 1.0 else 0)
 		var previous: Vector3 = quad.p
 		var collision := Vehicle.step(quad, control)
 		if previous.distance_squared_to(quad.p) > 0.0025:
-			run_over(quad,previous)
+			run_over(quad, previous)
+		if previous.distance_squared_to(quad.p) > 0.0004 or Vehicle.spin_velocity(quad).length_squared() > 0.25:
+			var moving := {id: quad}
+			for walker: Dictionary in actors.values():
+				if walker.hp > 0 and not walker.down and not walker.mount and Vector3(walker.p).distance_squared_to(quad.p) < 6.25:
+					Vehicle.block_walk(walker, walker.p, moving)
 		if collision > 6.5:
 			damage_vehicle(quad, roundi((collision - 6.0) * 2.8), quad.driver)
 		if quad.hp <= 0:
 			continue
 		for rider: int in [quad.driver, quad.passenger]:
-			if rider != 0 and actors.has(rider):
-				actors[rider].p = Vehicle.seat(quad, quad.passenger == rider)
-				actors[rider].planar = quad.velocity
+			if rider == 0 or not actors.has(rider):
+				continue
+			var actor: Dictionary = actors[rider]
+			if Vehicle.rider_hits_ground(quad, quad.passenger == rider):
+				dismount(rider, actor, true, true)
+				actor.drive_avoid_until = tick + 390
+				actor.ram_after = tick + 45
+				var away := (Vector3(actor.p) - Vector3(quad.p)).slide(Vector3.UP).normalized()
+				var movement := Vehicle.world_velocity(quad)
+				var force := movement + away * 2.2 + Vector3.UP * 1.3
+				damage(rider, rider, clampi(roundi(8.0 + movement.length() * 1.8 + collision), 8, 48), force, 45)
+			else:
+				actor.p = Vehicle.seat(quad, quad.passenger == rider)
+				actor.planar = quad.velocity
 
 func run_over(quad: Dictionary, previous: Vector3) -> void:
 	var travel: Vector3 = (quad.p-previous).slide(Vector3.UP)
@@ -706,7 +783,7 @@ func damage_vehicle(quad: Dictionary, amount: int, source: int) -> void:
 	for id: int in [quad.driver, quad.passenger]:
 		if id != 0 and actors.has(id):
 			var actor: Dictionary = actors[id]
-			dismount(id, actor, true)
+			dismount(id, actor, true, true)
 			var escape: Vector3 = (Vector3(actor.p) - p).slide(Vector3.UP).normalized()
 			damage(id, source, 78, escape * 4.0 + Vector3.UP * 1.9, 64, Equipment.LAUNCHER)
 
@@ -766,7 +843,7 @@ func step_actor(id: int, actor: Dictionary, cmd: Array) -> void:
 	var knocked: bool = actor.down > 0 or actor.recover > 0
 	if actor.mount == 0:
 		if body_world == null or not actor.down:
-			Arena.move(actor, keys, actor.yaw,broken)
+			walk_actor(actor, keys)
 		if actor.ladder != 0:
 			actor.burst_left = 0
 			actor.fire_held = bool(keys & Arena.FIRE)
@@ -1190,8 +1267,8 @@ func damage(id: int, source: int, amount: int, impulse: Vector3, knock_ticks: in
 	var killed: bool = actor.hp == 0
 	var new_knock: bool = actor.recover == 0 and knock_ticks > 0 and (actor.down == 0 or knock_ticks >= 48)
 	if actor.mount != 0:
-		if killed or (new_knock and weapon in [Equipment.LAUNCHER, Equipment.FRAG]):
-			dismount(id, actor, true)
+		if killed or (new_knock and (actor.mount > 0 or weapon in [Equipment.LAUNCHER, Equipment.FRAG])):
+			dismount(id, actor, true, true)
 		else:
 			new_knock = false
 	if not actor.down and (killed or new_knock or actor.recover):
@@ -2203,7 +2280,7 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 			var rider: Dictionary = actors.get(quad.driver, {})
 			var crew: bool = (mode != Rules.DEATHMATCH and quad.passenger == 0 and not rider.is_empty() and rider.team == actor.team
 				and absf(quad.speed) < 3.7)
-			if (quad.hp > 0 and (quad.driver == 0 or crew) and distance < best_distance
+			if (Vehicle.can_board(quad) and (quad.driver == 0 or crew) and distance < best_distance
 					and Arena.world_hit(from, seat_point).is_equal_approx(seat_point)):
 				parking = quad
 				best_distance = distance
@@ -3405,6 +3482,9 @@ func bot_drive(id: int, actor: Dictionary, goal: Vector3) -> Array:
 		var next := wrapf(float(quad.yaw) + steer, -PI, PI)
 		var clip := Vehicle.sweep(p, Arena.direction(next, 0.0) * lookahead, quad.yaw)
 		var open: float = clip[0] * lookahead
+		var ahead := p + Arena.direction(next, 0.0) * minf(open, 3.1)
+		if not Vehicle.route_clear(p, ahead):
+			open = minf(open, 1.1)
 		var score: float = minf(open, 3.4) * 1.7 - absf(angle_difference(next, desired)) * 1.85 - absf(steer) * 0.35
 		if score > best:
 			best = score
@@ -3412,7 +3492,9 @@ func bot_drive(id: int, actor: Dictionary, goal: Vector3) -> Array:
 			clearance = open
 	var turn := angle_difference(float(quad.yaw), heading)
 	var heading_error := absf(angle_difference(float(quad.yaw), desired))
-	var target_speed := minf(11.8 - heading_error * 2.65, 1.5 + clearance * 2.0)
+	var upright := Vehicle.orientation(quad).y.y
+	var target_speed := minf(11.2 - heading_error * 3.5, 1.7 + clearance * 1.8)
+	target_speed = minf(target_speed, lerpf(3.2, 11.2, smoothstep(0.65, 0.97, upright)))
 	var keys := 4 if turn > 0.07 else (8 if turn < -0.07 else 0)
 	if keys == 0 and heading_error > 0.18:
 		keys = 4 if angle_difference(float(quad.yaw), desired) > 0.0 else 8

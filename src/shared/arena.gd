@@ -9,7 +9,7 @@ const DISTRICT := 3
 const District = preload("res://src/shared/maps/district_layout.gd")
 const TRENCH_MAP := 2
 const MAP_NAMES := ["Недострой", "Сосновый рубеж", "Серая линия", "Микрорайон"]
-const LOBBY_PROTOCOL := 880
+const LOBBY_PROTOCOL := 884
 const INPUT_BYTES := 14
 const MAX_ACTORS := 32
 const MAX_BOTS := MAX_ACTORS - 1
@@ -367,7 +367,7 @@ static func move(state: Dictionary, keys: int, yaw: float, broken := PackedByteA
 				state.air_tuck = false
 				return
 	var support_radius := DOWN_SUPPORT_RADIUS if knocked else ACTOR_RADIUS
-	var grounded: bool = state.v <= 0.04 and has_foot_support(p, support_radius)
+	var grounded: bool = state.v <= 0.04 and (state.get("vehicle_support", false) or has_foot_support(p, support_radius))
 	var stance := 0
 	if keys & CROUCH:
 		stance = 1

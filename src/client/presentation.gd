@@ -1398,14 +1398,23 @@ func render_match(local: Dictionary, yaw: float, pitch: float, offset: Vector3,
 				interaction_hint.text = "Спиной к краю  ·  S — спуститься"
 			elif Arena.ladder_at(p, false) > 0:
 				interaction_hint.text = "W — подняться по лестнице"
+			var quad_score := INF
+			var eye := Arena.sight_position(local, yaw)
+			var look := Arena.direction(yaw, pitch)
 			for quad: Dictionary in visible_quads.values():
-				if quad.hp > 0 and p.distance_squared_to(quad.p) < 14:
-					interaction_hint.text = "F — сесть, глядя на нужное сиденье"
-					break
-			for gun: Vector3 in Arena.gun_mounts():
-				if p.distance_squared_to(gun) < 9:
-					interaction_hint.text = "%s — занять пулемёт" % Preferences.binding_text("use")
-					break
+				var rightable := VehiclePhysics.can_right(quad)
+				if not rightable and (not VehiclePhysics.can_board(quad) or (quad.driver != 0 and quad.passenger != 0)):
+					continue
+				var score := VehiclePhysics.use_score(quad, p, eye, look)
+				if score < quad_score:
+					quad_score = score
+					var action := "поставить квадроцикл на колёса" if rightable else ("сесть пассажиром" if quad.driver != 0 else "сесть за руль")
+					interaction_hint.text = "%s — %s" % [Preferences.binding_text("use"), action]
+			if not is_finite(quad_score):
+				for gun: Vector3 in Arena.gun_mounts():
+					if p.distance_squared_to(gun) < 9:
+						interaction_hint.text = "%s — занять пулемёт" % Preferences.binding_text("use")
+						break
 	if weapon_ready and local.weapon == Equipment.DRILL:
 		show_repair_progress(local, yaw, pitch)
 	death_caption.visible = local.hp <= 0 and killer_id != 0
@@ -2056,22 +2065,25 @@ func render_vehicles(previous: Dictionary, next: Dictionary, predicted: Dictiona
 			quad = predicted
 		elif before.hp > 0 and current.hp > 0:
 			quad.p = before.p.lerp(current.p, blend)
-			quad.yaw = lerp_angle(before.yaw, current.yaw, blend)
-			quad.pitch = lerpf(before.pitch, current.pitch, blend)
-			quad.roll = lerpf(before.roll, current.roll, blend)
+			var rotation := VehiclePhysics.orientation(before).slerp(VehiclePhysics.orientation(current), blend).get_euler()
+			quad.pitch = rotation.x
+			quad.yaw = rotation.y
+			quad.roll = rotation.z
 			quad.steer = lerpf(before.steer, current.steer, blend)
 			quad.speed = lerpf(before.speed, current.speed, blend)
 		visible_quads[id] = quad
 		model.position = quad.p
-		model.rotation = Vector3(quad.pitch, quad.yaw, quad.roll + (0.32 if quad.hp <= 0 else 0.0))
+		var vehicle_basis := VehiclePhysics.orientation(quad)
+		model.basis = vehicle_basis
 		model.get_node("Handlebar").rotation.y = float(quad.steer) * 0.48
 		var wheels: Array[Node3D] = model.get_meta("wheels")
 		for wheel: Node3D in wheels:
-			var center := wheel.global_position
-			var contact := Arena.ground(center.x, center.z) + VehiclePhysics.WHEEL_RADIUS
-			var target_y := wheel.position.y + contact - center.y
-			wheel.position.y = lerpf(wheel.position.y, clampf(target_y, -0.36, -0.105), minf(delta * 16.0, 1.0))
-			wheel.rotation.y = float(quad.steer) * 0.53 if wheel.get_meta("front") else 0.0
+			var anchor := Vector3(wheel.position.x, 0.0, wheel.position.z)
+			var spring := VehiclePhysics.suspension(quad.p, vehicle_basis, anchor)
+			var travel := clampf(spring.w, -VehiclePhysics.DROOP, VehiclePhysics.BUMP)
+			wheel.position.y = lerpf(wheel.position.y, VehiclePhysics.WHEEL_REST + travel, minf(delta * 18.0, 1.0))
+			var steering := VehiclePhysics.steering_angle(VehiclePhysics.world_velocity(quad), vehicle_basis)
+			wheel.rotation.y = float(quad.steer) * steering if wheel.get_meta("front") else 0.0
 			wheel.get_node("Tire").rotate_object_local(Vector3.RIGHT, -float(quad.speed) * delta / VehiclePhysics.WHEEL_RADIUS)
 		var engine := model.get_node("Engine") as AudioStreamPlayer3D
 		engine.bus = world_audio_bus
