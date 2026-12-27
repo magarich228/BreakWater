@@ -3,7 +3,7 @@ extends RefCounted
 const Equipment = preload("res://src/shared/equipment.gd")
 
 const FILES := ["ak47","glock","rpg","frag","nova","xm1014","m4a1s","awp","ssg08","deagle","dual",
-	"r8","smoke","molotov","mounted","vss","ump","mg3","flash","ammo","medkit","drill","usp","m4a4"]
+	"r8","smoke","molotov","mounted","vss","ump","mg3","flash","ammo","medkit","drill","usp","m4a4","tec9","p90","mac10"]
 static var templates: Dictionary[int,PackedScene] = {}
 
 static func build(_view: Node3D, parent: Node3D, slot: int) -> Node3D:
@@ -40,6 +40,9 @@ static func sight_profile(slot: int) -> Vector3:
 		Equipment.REVOLVER: return Vector3(0.101, 0.072, -0.246)
 		Equipment.VSS: return Vector3(0.086, 0.071, -0.610)
 		Equipment.UMP: return Vector3(0.094, 0.071, -0.377)
+		Equipment.TEC9: return Vector3(0.087, 0.067, -0.165)
+		Equipment.P90: return Vector3(0.105, 0.070, -0.327)
+		Equipment.MAC10: return Vector3(0.076, 0.064, -0.128)
 		Equipment.MG3: return Vector3(0.109, 0.071, -0.693)
 		0, Equipment.MG: return Vector3(0.081, 0.075, -0.528)
 		Equipment.NOVA, Equipment.XM1014: return Vector3(0.071, 0.072, -0.661)
@@ -51,6 +54,10 @@ static func aim_point(model: Node3D, slot: int) -> Vector3:
 	return mount * model.scale
 
 static func support_grip(slot: int) -> Vector3:
+	if slot == Equipment.P90:
+		return Vector3(-0.032, -0.083, -0.267)
+	if slot == Equipment.MAC10:
+		return Vector3(-0.022, -0.063, -0.118)
 	if Equipment.slot_for(slot) == 1:
 		return Vector3(-0.029, -0.132, 0.037)
 	if slot == Equipment.LAUNCHER:
@@ -58,6 +65,8 @@ static func support_grip(slot: int) -> Vector3:
 	return Vector3(-0.025, -0.068, -0.37 if slot in Equipment.SHOTGUNS else -0.28)
 
 static func trigger_grip(slot: int) -> Vector3:
+	if slot == Equipment.P90 or slot == Equipment.MAC10:
+		return Vector3(0, -0.092, -0.026 if slot == Equipment.P90 else 0.006)
 	if Equipment.slot_for(slot) == 1:
 		return Vector3(0, -0.086, 0.051)
 	if slot in Equipment.THROWN:

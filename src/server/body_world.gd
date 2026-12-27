@@ -76,6 +76,8 @@ func step(actors: Dictionary, tick: int) -> void:
 		var support := Vector3.INF
 		if quiet >= Arena.DOWN_REST_TICKS * Arena.TICK and actor.down == 1:
 			support = find_support(center, floor_y)
+		if not support.is_finite() and actor.down==1:
+			support = support_after_jitter(assembly,torso,actor.body_hit)
 		if not support.is_finite() and Arena.map_id == 1:
 			support = trapped_body_support(assembly, torso, actor.body_hit)
 
@@ -86,6 +88,31 @@ func step(actors: Dictionary, tick: int) -> void:
 			actor.down = 0
 			actor.recover = Arena.GET_UP_TICKS
 			remove_ragdoll(id)
+
+func support_after_jitter(assembly: Node3D, torso: RagdollBody, hit_sequence: int) -> Vector3:
+	var at := torso.global_position
+	var sample: Array = assembly.get_meta("jitter_sample",[hit_sequence,at,0])
+	if sample[0]!=hit_sequence or at.distance_squared_to(sample[1])>0.145 or torso.linear_velocity.length_squared()>1.44 or torso.blast_free_time>0.0:
+		sample = [hit_sequence,at,0]
+	sample[2] += 1
+	assembly.set_meta("jitter_sample",sample)
+	if sample[2]<105 or sample[2]%15!=0:
+		return Vector3.INF
+	for radius in [0.20,0.36,0.56,0.78,1.02]:
+		for i in 12:
+			var candidate := at+Vector3.RIGHT.rotated(Vector3.UP,i*TAU/12)*float(radius)
+			candidate.y = Arena.floor_height(candidate,at.y+0.07,0.08)
+			if candidate.y>at.y+0.04 or candidate.y<at.y-1.6:
+				continue
+			if Arena.body_blocked(candidate,Arena.body_height(2)) or not Arena.has_foot_support(candidate,0.08):
+				continue
+			var across := Vector3(candidate.x,at.y+0.10,candidate.z)
+			if not Arena.world_hit(at+Vector3.UP*0.10,across).is_equal_approx(across):
+				continue
+			var end := candidate+Vector3.UP*0.16
+			if Arena.world_hit(across,end).is_equal_approx(end):
+				return candidate
+	return Vector3.INF
 
 func trapped_body_support(assembly: Node3D, torso: RagdollBody, hit_sequence: int) -> Vector3:
 	var pelvis := torso.global_position - Vector3.UP * 0.19

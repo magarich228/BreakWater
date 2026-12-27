@@ -25,34 +25,38 @@ const MED_PACK := 20
 const DRILL := 21
 const USP := 22
 const M4A4 := 23
+const TEC9 := 24
+const P90 := 25
+const MAC10 := 26
+const SMGS := [UMP, P90, MAC10]
 const MAX_GRENADES := 2
 const REPAIR_RANGE := 2.85
 const NAMES := ["АК-47", "Glock-18", "РПГ-7", "Осколочная граната", "Nova", "XM1014",
 	"M4A1-S", "AWP", "SSG 08", "Desert Eagle", "Dual Berettas", "R8 Revolver", "Дымовая", "Молотов", "Станковый пулемёт",
-	"ВСС", "UMP-45", "MG3", "Светошумовая", "Ящик с боеприпасами", "Медкомплект", "Ремонтная дрель", "USP-S", "M4A4"]
-const SLOTS := [[0, NOVA, XM1014, M4, M4A4, AWP, SSG, VSS, UMP, MG3], [GLOCK, USP, DEAGLE, DUAL, REVOLVER],
+	"ВСС", "UMP-45", "MG3", "Светошумовая", "Ящик с боеприпасами", "Медкомплект", "Ремонтная дрель", "USP-S", "M4A4", "Tec-9", "P90", "MAC-10"]
+const SLOTS := [[0, NOVA, XM1014, M4, M4A4, AWP, SSG, VSS, UMP, P90, MAC10, MG3], [GLOCK, USP, TEC9, DEAGLE, DUAL, REVOLVER],
 	[FRAG, SMOKE, MOLOTOV, FLASH, AMMO_PACK, MED_PACK], [AMMO_PACK, MED_PACK, DRILL, LAUNCHER]]
 const SLOT_NAMES := ["Основное", "Второе", "Метательный слот", "Спецснаряжение"]
 const DEFAULT := [0, GLOCK, FRAG, AMMO_PACK]
 const ALL := 15
 const SHOT_EVENT := 16
-const CAPACITY := [30, 20, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0, 12, 30]
-const RESERVE := [150, 60, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0, 36, 90]
-const COOLDOWN := [6, 9, 42, 0, 53, 21, 6, 87, 75, 14, 7, 30, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0, 10, 6]
+const CAPACITY := [30, 20, 1, 0, 8, 7, 20, 5, 10, 7, 30, 8, 0, 0, 65, 10, 25, 50, 0, 0, 0, 0, 12, 30, 18, 50, 30]
+const RESERVE := [150, 60, 1, 0, 32, 32, 80, 20, 40, 35, 90, 32, 0, 0, 195, 60, 125, 150, 0, 0, 0, 0, 36, 90, 90, 100, 100]
+const COOLDOWN := [6, 9, 42, 0, 53, 21, 6, 87, 75, 14, 7, 30, 0, 0, 5, 8, 6, 4, 0, 0, 0, 0, 10, 6, 7, 4, 5]
 const GLOCK_BURST_SIZE := 3
 const GLOCK_BURST_STEP := 3
 const GLOCK_BURST_RECOVERY := 18
 const VSS_AUTO_INTERVAL := 6
 const FIRE_MODE_INPUT_OFFSET := 16384
-const RELOAD := [105, 105, 188, 0, 33, 30, 115, 176, 154, 105, 130, 152, 0, 0, 184, 116, 100, 242, 0, 0, 0, 0, 113, 143]
-const DAMAGE := [33, 25, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29, 28, 0, 0, 0, 0, 32, 30]
+const RELOAD := [105, 105, 188, 0, 33, 30, 115, 176, 154, 105, 130, 152, 0, 0, 184, 116, 100, 242, 0, 0, 0, 0, 113, 143, 151, 196, 156]
+const DAMAGE := [33, 25, 0, 0, 23, 14, 29, 108, 72, 52, 21, 70, 0, 0, 27, 52, 29, 28, 0, 0, 0, 0, 32, 30, 31, 23, 25]
 const SPEED := [146.0, 111.0, 51.0, 0.0, 114.0, 119.0, 154.0, 205.0, 180.0, 131.0, 111.0, 138.0, 0.0, 0.0, 150.0,
-	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0, 122.0, 158.0]
+	110.0, 124.0, 163.0, 0.0, 0.0, 0.0, 0.0, 122.0, 158.0, 120.0, 146.0, 112.0]
 const RECOIL := [0.026, 0.024, 0.052, 0.0, 0.057, 0.048, 0.017, 0.084, 0.061,
-	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.020]
+	0.067, 0.024, 0.082, 0.0, 0.0, 0.021, 0.028, 0.024, 0.037, 0.0, 0.0, 0.0, 0.0, 0.018, 0.020, 0.029, 0.020, 0.027]
 const ACCURACY := [0.011, 0.016, 0.011, 0.0, 0.011, 0.028, 0.008, 0.003,
-	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0, 0.0085, 0.010]
-const AUTOMATIC := [0, M4, M4A4, XM1014, MG, UMP, MG3]
+	0.004, 0.010, 0.025, 0.009, 0.0, 0.0, 0.015, 0.0065, 0.016, 0.017, 0.0, 0.0, 0.0, 0.0, 0.0085, 0.010, 0.015, 0.0155, 0.0195]
+const AUTOMATIC := [0, M4, M4A4, XM1014, MG, UMP, MG3, P90, MAC10]
 const SHOTGUNS := [NOVA, XM1014]
 const SNIPERS := [AWP, SSG]
 const SCOPED := [AWP, SSG, VSS]
@@ -72,6 +76,10 @@ static func fire_interval(weapon: int, vss_auto: bool, shots_fired: int) -> int:
 		return 8 if shots_fired % 5 == 4 else 7
 	if weapon == DEAGLE:
 		return 14 - shots_fired % 2
+	if weapon == TEC9 or weapon == P90:
+		return COOLDOWN[weapon] + int(shots_fired % 5 == 4)
+	if weapon == MAC10:
+		return 5 - shots_fired % 2
 	if weapon == M4A4 or weapon == UMP:
 		# Average 5.4 ticks per shot (90 ms) without changing the project's 60 Hz simulation.
 		return [6, 5, 5, 6, 5][posmod(shots_fired, 5)]
@@ -112,6 +120,8 @@ static func equip_ticks(weapon: int) -> int:
 		AWP: return 76
 		REVOLVER: return 70
 		MG3, LAUNCHER: return 75
+		TEC9, MAC10: return 53
+		P90: return 63
 		MG: return 0
 	return 60
 
@@ -141,6 +151,10 @@ static func movement_scale(weapon: int) -> float:
 		return 0.74
 	if weapon == LAUNCHER:
 		return 0.76
+	if weapon == MAC10:
+		return 1.035
+	if weapon == P90:
+		return 0.96
 	return 1.0
 
 static func recover_kick(kick: Vector2, weapon: int) -> Vector2:
@@ -174,7 +188,16 @@ static func spread(weapon: int, aimed: bool, stance: int, speed: float, airborne
 		result *= 0.61 if pistol else 0.49
 	result *= 0.73 if stance > 0 else 1.0
 	var movement := smoothstep(0.45, 6.25, speed)
-	result += movement * (0.034 if pistol else 0.033) + kick.length() * (0.15 if pistol else 0.105)
+	var movement_penalty := 0.034 if pistol else 0.033
+	match weapon:
+		TEC9: movement_penalty = 0.017
+		P90: movement_penalty = 0.026
+		MAC10: movement_penalty = 0.031
+	result += movement * movement_penalty + kick.length() * (0.15 if pistol else 0.105)
+	if weapon == TEC9:
+		result += pressure * 0.026
+	elif weapon == MAC10:
+		result += pressure * 0.018
 	if weapon in [DEAGLE,REVOLVER]:
 		result += minf(0.082,pressure*0.145+kick.length()*0.22)
 		if weapon==REVOLVER and fan:
@@ -214,6 +237,9 @@ static func damage_falloff(weapon: int, distance: float) -> float:
 	if weapon in SNIPERS:
 		return 1.0
 	match weapon:
+		TEC9: return lerpf(1.0, 0.44, smoothstep(13.0, 58.0, distance))
+		P90: return lerpf(1.0, 0.65, smoothstep(19.0, 78.0, distance))
+		MAC10: return lerpf(1.0, 0.40, smoothstep(11.0, 58.0, distance))
 		UMP: return lerpf(1.0, 0.52, smoothstep(15.0, 69.0, distance))
 		VSS: return lerpf(1.0, 0.59, smoothstep(28.0, 93.0, distance))
 		MG3: return lerpf(1.0, 0.68, smoothstep(42.0, 130.0, distance))
@@ -233,6 +259,9 @@ static func tip(weapon: int) -> Vector3:
 		REVOLVER: return Vector3(0, 0.034, -0.28)
 		VSS: return Vector3(0, 0.026, -0.72)
 		UMP: return Vector3(0, 0.028, -0.46)
+		TEC9: return Vector3(0, 0.014, -0.235)
+		P90: return Vector3(0, 0.023, -0.435)
+		MAC10: return Vector3(0, 0.013, -0.202)
 		MG3: return Vector3(0, 0.022, -0.83)
 		0: return Vector3(0, 0.017, -0.643)
 		_: return Vector3(0, 0.01, -0.22)

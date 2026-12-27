@@ -24,7 +24,7 @@ const BOT_SEARCH_GOAL := 31
 const BOT_HUNT_GOAL := 32
 const BOT_PACK_GOAL := 33
 const BOT_REPAIR_GOAL := 34
-const BOT_SPRAY_WEAPONS := [0, Equipment.M4, Equipment.M4A4, Equipment.VSS, Equipment.UMP, Equipment.MG3, Equipment.MG]
+const BOT_SPRAY_WEAPONS := [0, Equipment.M4, Equipment.M4A4, Equipment.VSS, Equipment.UMP, Equipment.MG3, Equipment.MG, Equipment.P90, Equipment.MAC10]
 const BURN_INTERVAL := 24
 
 var actors: Dictionary = {}
@@ -1781,6 +1781,8 @@ func bot_sees_target(actor: Dictionary, from: Vector3, point: Vector3, tracking:
 	var threshold := lerpf(-0.15, 0.54, smoothstep(2.0, 10.0, distance))
 	if tracking:
 		threshold = minf(threshold, 0.32)
+	if distance < 1.35:
+		return (alignment > -0.1 or distance < 0.62) and Arena.world_hit(from,point).is_equal_approx(point)
 	return (distance < 1.9 or alignment >= threshold) and bot_can_see(from, point)
 
 func report_gunfire(shooter: int, team: int, at: Vector3, weapon: int) -> void:
@@ -2128,6 +2130,10 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 			return [Arena.CROUCH, rotate_toward(yaw, actor.impact_heading, 0.066 + actor.reflex * 0.083), move_toward(pitch, 0.0, 0.06)]
 	# A rotating group covers the courtyard from its own block. Only visible
 	# enemies and close pursuit take priority over reaching the firing position.
+	if Rules.uses_flags(mode) and not focused and actor.hp>35 and actor.mount==0:
+		var flank := squad_flank(id,actor,goal_index,point)
+		if flank.is_finite():
+			return bot_walk(actor,flank,27,true)
 	var overwatch := map_id == Arena.DISTRICT and posmod(id,4)==0 and posmod(tick+id*17,2800)<2100
 	if overwatch and not focused and actor.hp>38 and actor.mount==0:
 		var post := sniper_position(actor,point)
@@ -2255,6 +2261,68 @@ func bot_input(id: int, actor: Dictionary) -> Array:
 	actor.approach = point
 	return bot_walk(actor, point, goal_index, true)
 
+# Teammates reserve approaches independently of their final flag.
+func squad_flank(id: int, actor: Dictionary, goal: int, point: Vector3) -> Vector3:
+	if map_id not in [Arena.DISTRICT,Arena.TRENCH_MAP]:
+		return Vector3.INF
+	var p: Vector3 = actor.p
+	if actor.get("squad_goal",-1)!=goal or tick>=actor.get("squad_until",0):
+		actor.squad_goal = goal
+		actor.squad_until = tick+900+posmod(id*23,200)
+		actor.squad_lane = -1
+		actor.squad_stage = 0
+		actor.squad_nav_until = tick+480
+		if point.distance_squared_to(p)<100 or p.y>2.0:
+			return Vector3.INF
+		var occupied := [0,0,0]
+		for peer: int in actors:
+			var ally: Dictionary = actors[peer]
+			if peer==id or peer>=0 or ally.team!=actor.team or ally.hp<=0:
+				continue
+			var lane: int = ally.get("squad_lane",-1)
+			if lane in [0,1,2] and tick<ally.get("squad_until",0) and ally.squad_stage<3:
+				occupied[lane]+=1
+		var best := INF
+		for lane in 3:
+			var approach := squad_waypoint(actor,point,lane,0)
+			var rank := p.distance_to(approach)*0.45 + approach.distance_to(point)*0.24
+			rank += occupied[lane]*14.0 + sin(id*3.71+lane*2.7)*6.0
+			if lane==2:
+				rank -= 12.0
+			if rank<best:
+				best = rank
+				actor.squad_lane = lane
+	var lane: int = actor.squad_lane
+	if lane<0 or lane==2 or actor.squad_stage>=3:
+		return Vector3.INF
+	var next := squad_waypoint(actor,point,lane,actor.squad_stage)
+	if p.distance_squared_to(next)<12 or tick>=actor.squad_nav_until:
+		actor.squad_stage += 1
+		actor.squad_nav_until = tick+480
+		if actor.squad_stage>=3:
+			actor.squad_stage = 3
+			return Vector3.INF
+		next = squad_waypoint(actor,point,lane,actor.squad_stage)
+	return next
+
+func squad_waypoint(actor: Dictionary, goal: Vector3, lane: int, stage: int) -> Vector3:
+	var team_side := -1.0 if actor.team==0 else 1.0
+	var at := goal
+	if lane==2:
+		return goal
+	if map_id==Arena.DISTRICT:
+		var side := -1.0 if lane==0 else 1.0
+		var target_side := signf(goal.x)
+		var approach_x := 30.0*team_side if stage==0 else (0.0 if stage==1 else 30.0*target_side)
+		at = Vector3(approach_x,0,side*27.0)
+		if target_side==team_side and stage>=1:
+			at = Vector3(30.0*team_side,0,goal.z*0.63+side*float(2-stage)*7.0)
+	else:
+		var side := -1.0 if lane==0 else 1.0
+		at = Vector3(clampf(goal.x+side*(17.0-5.0*stage),-55.0,55.0),0,-team_side*(23.0-9.0*stage))
+	at.y = Arena.ground(at.x,at.z)
+	return at
+
 func bot_objective(id: int, actor: Dictionary, locations: Array) -> int:
 	if actor.objective >= 0 and tick < actor.objective_check:
 		return actor.objective
@@ -2283,7 +2351,7 @@ func bot_objective(id: int, actor: Dictionary, locations: Array) -> int:
 				rank -= 8.0
 			elif absf(position.x)>10 and signf(position.x)==signf(point.x):
 				rank += 5.0
-		rank -= allied_orders[index] * (19.0 if map_id==Arena.DISTRICT else 13.0)
+		rank -= allied_orders[index] * (24.0 if map_id==Arena.DISTRICT else (18.0 if map_id==Arena.TRENCH_MAP else 13.0))
 		rank += 6.0 * sin(id * 2.17 + index * 2.43)
 		if not securing and distance < 3.2:
 			rank += 45.0
@@ -2774,6 +2842,12 @@ func bot_cover_point(id: int, actor: Dictionary, threat: Vector3) -> Vector3:
 			if not fires.is_empty() and fire_on_stride(position, spot, fires):
 				continue
 			var rank := distance * 0.7 + absf(angle) - minf(wall.distance_to(eye), 5.0) * 0.2
+			for ally: Dictionary in actors.values():
+				if ally.number==actor.number or ally.hp<=0 or ally.team!=actor.team or mode==Rules.DEATHMATCH:
+					continue
+				var claimed: bool = tick<ally.cover_until and spot.distance_squared_to(ally.cover_point)<4.0
+				if spot.distance_squared_to(ally.p)<4.0 or claimed:
+					rank += 6.0
 			if rank < best:
 				best = rank
 				cover = spot
@@ -2784,7 +2858,7 @@ func bot_search(id: int, actor: Dictionary, primary: int, lost_since: int) -> Ar
 	var position: Vector3 = actor.p
 	var last: Vector3 = actor.bot_seen
 	var offset := last - position
-	var closing: bool = actor.saw_down or primary in Equipment.SHOTGUNS or primary == Equipment.UMP or actor.aggression > 0.48
+	var closing: bool = actor.saw_down or primary in Equipment.SHOTGUNS or primary in Equipment.SMGS or actor.aggression > 0.48
 	var wait := 10 if closing else 35 + posmod(id, 28)
 	var hold: bool = primary in Equipment.SNIPERS and offset.length() > 13.0 and not actor.saw_down
 	var motion: Vector2 = actor.bot_aim_velocity
@@ -2824,11 +2898,11 @@ func bot_fight(id: int, actor: Dictionary, enemy: Dictionary, aim: Vector3) -> A
 	var primary: int = actor.loadout[0] if (slot_mask & 1) != 0 else actor.loadout[1]
 	var shotgun := primary in Equipment.SHOTGUNS
 	var range_to_enemy := aim.length()
-	var engage := (9.0 if primary == Equipment.NOVA else 6.5) if shotgun else (10.0 if primary == Equipment.UMP else 13.0)
+	var engage := (9.0 if primary == Equipment.NOVA else 6.5) if shotgun else (10.0 if primary in Equipment.SMGS else 13.0)
 	var can_push: bool = actor.mount == 0 and actor.hp > 35 and not actor.reload and actor.throw_at == 0 and primary not in Equipment.SNIPERS
 	if can_push and tick >= maxi(actor.rush_after, actor.spray_until) and range_to_enemy > engage:
 		actor.rush_after = tick + randi_range(65, 110)
-		if shotgun or primary == Equipment.UMP or enemy.down or enemy.reload or randf() < 0.18 + actor.aggression * 0.56:
+		if shotgun or primary in Equipment.SMGS or enemy.down or enemy.reload or randf() < 0.18 + actor.aggression * 0.56:
 			actor.rush_until = tick + randi_range(45, 80)
 			actor.rush_after = actor.rush_until + randi_range(30, 70)
 	if can_push and range_to_enemy > engage and (tick < actor.rush_until or shotgun):
@@ -2863,7 +2937,8 @@ func bot_shoot(id: int, actor: Dictionary, aim: Vector3) -> Array:
 		else (76.0 if weapon in Equipment.SNIPERS else 42.0))
 	match weapon:
 		Equipment.VSS: firing_range = 54.0
-		Equipment.UMP: firing_range = 29.0
+		Equipment.UMP, Equipment.P90: firing_range = 29.0
+		Equipment.MAC10, Equipment.TEC9: firing_range = 23.0
 		Equipment.MG3: firing_range = 51.0
 	if Equipment.slot_for(weapon) == 1:
 		firing_range = 31.0 if weapon in [Equipment.DEAGLE, Equipment.REVOLVER, Equipment.USP] else 21.0
@@ -2956,7 +3031,7 @@ func bot_spray(id: int, actor: Dictionary, weapon: int, distance: float) -> bool
 	var style := posmod(id, 4)
 	actor.spray_check = tick + randi_range(10, 19)
 	var surprised: bool = style == 3 and distance < 7.0 and (actor.under_fire_until > tick or distance < 4.0)
-	var close: bool = distance < (14.0 if weapon == Equipment.UMP else 9.5) and (style != 2 or distance < 6.0)
+	var close: bool = distance < (14.0 if weapon in Equipment.SMGS else 9.5) and (style != 2 or distance < 6.0)
 	var covering: bool = weapon in [Equipment.MG, Equipment.MG3] and distance < 22.0 and actor.under_fire_until > tick
 	var multiple: bool = distance < 20.0 and bot_spray_target(id, actor, 21.0)[0] != 0
 	var push: bool = tick < actor.rush_until + 22 and actor.rush_until > 0 and distance < 16.0
@@ -3066,6 +3141,13 @@ func find_bot_support(id: int, actor: Dictionary, collect_only: bool) -> Diction
 			continue
 		var delta: Vector3 = pack.p - position
 		var rank := delta.length_squared() * (0.6 if med and actor.hp <= 35 else 1.0)
+		var callers := 0
+		for ally: Dictionary in actors.values():
+			if ally.hp>0 and ally.number!=actor.number and ally.support.get("kind","")=="collect" and ally.support.get("id",0)==pack.id:
+				callers += 1
+		if callers >= (2 if med else 3):
+			continue
+		rank += callers*32.0
 		if delta.length_squared() <= 144.0 and absf(delta.y) < 2.2 and rank < best:
 			best = rank
 			result = {kind = "collect", id = pack.id, hand = hand}

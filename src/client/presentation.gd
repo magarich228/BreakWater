@@ -335,6 +335,12 @@ func _ready() -> void:
 			takes.append(AudioStreamWAV.load_from_file("res://audio/shot_%s_%d.wav" % [name, variant]))
 		service_shots[weapon] = takes
 		distant_gun_sounds[weapon] = AudioStreamWAV.load_from_file("res://audio/shot_%s_distant.wav" % name)
+	for weapon in [Equipment.TEC9, Equipment.P90, Equipment.MAC10]:
+		var takes: Array[AudioStreamWAV] = []
+		for variant in 3:
+			takes.append(WeaponAudio.compact_report(weapon,variant))
+		service_shots[weapon] = takes
+		distant_gun_sounds[weapon] = WeaponAudio.compact_report(weapon,0,true)
 	for weapon in range(Equipment.NAMES.size()):
 		if weapon not in Equipment.TOOLS:
 			gun_sounds[weapon] = make_gun_sound(weapon)

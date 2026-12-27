@@ -1,5 +1,13 @@
 [gd_scene format=3]
 
+[sub_resource type="StandardMaterial3D" id="DetailSurface"]
+albedo_color = Color(0.13,0.158,0.17,1)
+roughness = 0.62
+
+[sub_resource type="BoxMesh" id="DetailMesh0"]
+size = Vector3(0.005, 0.081, 0.006)
+material = SubResource("DetailSurface")
+
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_rx6yy"]
 albedo_color = Color(0.20392157, 0.23921569, 0.25490198, 1)
 roughness = 0.88
@@ -402,3 +410,43 @@ mesh = SubResource("BoxMesh_jcdiy")
 
 [node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=603796436]
 libraries/ = SubResource("AnimationLibrary_yd7nm")
+
+[node name="MagazineRib0" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(-0.028, -0.052, -0.034)
+mesh = SubResource("DetailMesh0")
+
+[node name="MagazineRib1" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(-0.028, -0.052, -0.018000000000000002)
+mesh = SubResource("DetailMesh0")
+
+[node name="MagazineRib2" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(-0.028, -0.052, -0.0020000000000000018)
+mesh = SubResource("DetailMesh0")
+
+[node name="MagazineRib3" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(-0.028, -0.052, 0.013999999999999999)
+mesh = SubResource("DetailMesh0")
+
+[node name="MagazineRib4" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(-0.028, -0.052, 0.03)
+mesh = SubResource("DetailMesh0")
+
+[node name="MagazineRib5" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(0.028, -0.052, -0.034)
+mesh = SubResource("DetailMesh0")
+
+[node name="MagazineRib6" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(0.028, -0.052, -0.018000000000000002)
+mesh = SubResource("DetailMesh0")
+
+[node name="MagazineRib7" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(0.028, -0.052, -0.0020000000000000018)
+mesh = SubResource("DetailMesh0")
+
+[node name="MagazineRib8" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(0.028, -0.052, 0.013999999999999999)
+mesh = SubResource("DetailMesh0")
+
+[node name="MagazineRib9" type="MeshInstance3D" parent="ReloadPart"]
+position = Vector3(0.028, -0.052, 0.03)
+mesh = SubResource("DetailMesh0")

@@ -91,6 +91,31 @@ func moving_target(first: Node, second: Node, room: RefCounted, shooter_id: int)
 	first.set_physics_process(true)
 	second.set_physics_process(true)
 
+func compact_sync(first: Node, second: Node, room: RefCounted, id: int, weapon: int) -> void:
+	first.set_physics_process(false)
+	var actor: Dictionary = room.actors[id]
+	var sidearm := weapon == Host.Equipment.TEC9
+	actor.loadout = [0,weapon,3,19] if sidearm else [weapon,1,3,19]
+	actor.weapon = weapon
+	actor.magazines[weapon] = Host.Equipment.CAPACITY[weapon]
+	actor.cooldown = 0
+	actor.equip_until = 0
+	actor.raise_ticks = 0
+	actor.fire_held = false
+	actor.inbox.clear()
+	var packet := StreamPeerBuffer.new()
+	packet.put_u32(actor.ack+1)
+	packet.put_u16(Arena.FIRE | (Arena.SIDEARM if sidearm else 0))
+	packet.put_16(0)
+	packet.put_16(0)
+	packet.put_u32(0)
+	first.receive_input.rpc_id(1,first.generation,packet.data_array)
+	await until(func():return second.frames.back().actors[id].weapon==weapon and first.local.ammo<Host.Equipment.CAPACITY[weapon],"compact weapon replication")
+	assert(actor.magazines[weapon]==Host.Equipment.CAPACITY[weapon]-1)
+	assert(second.view.service_shots[weapon].size()==3)
+	print("PASS ENet equip, fire command and replicated weapon id ",Host.Equipment.NAMES[weapon])
+	first.set_physics_process(true)
+
 func run():
 	var host: Node = session("LocalServer",Host.new())
 	var first: Node = session("First",Client.new())
@@ -147,6 +172,8 @@ func run():
 			if latency:
 				quit()
 				return
+		if map < 3:
+			await compact_sync(first,second,room,id,[Host.Equipment.TEC9,Host.Equipment.P90,Host.Equipment.MAC10][map])
 		if map == Arena.DISTRICT:
 			assert(first.view.flags.size()==8)
 			first.view.show_elimination([id,2,"Игрок","Бот",0,true,Vector3.ZERO,0,1],id)

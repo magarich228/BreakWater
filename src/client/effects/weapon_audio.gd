@@ -3,6 +3,41 @@ extends RefCounted
 const Equipment = preload("res://src/shared/equipment.gd")
 const SAMPLE_RATE := 24000
 
+# Short dry reports with separate muzzle, action and reflection layers.
+static func compact_report(weapon: int, variation: int, distant: bool = false) -> AudioStreamWAV:
+	var profile: Array
+	match weapon:
+		Equipment.TEC9: profile = [182.0, 0.83, 74.0, 0.82, 0.019, 1730.0]
+		Equipment.P90: profile = [232.0, 0.56, 106.0, 1.12, 0.016, 2700.0]
+		_: profile = [113.0, 1.29, 59.0, 0.66, 0.024, 1250.0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = weapon*5317 + variation*157
+	var data := PackedByteArray()
+	data.resize(SAMPLE_RATE*2/4)
+	var bass := 0.0
+	var mid := 0.0
+	var presence := 0.0
+	var fundamental: float = profile[0] * rng.randf_range(0.94,1.06)
+	for sample in data.size()/2:
+		var t := float(sample)/SAMPLE_RATE
+		var noise := rng.randf_range(-1,1)
+		bass = lerpf(bass,noise,0.072)
+		mid = lerpf(mid,noise,0.29)
+		presence = lerpf(presence,noise,0.69)
+		var snap := (presence-mid)*exp(-t*205.0)*float(profile[3])
+		var shot_body := (bass*1.65 + sin(TAU*(fundamental*t-680.0*t*t))*0.48)
+		shot_body *= exp(-t*float(profile[2]))*float(profile[1])
+		shot_body += (mid-bass)*exp(-t*125)*0.70
+		var action := tap(t-float(profile[4]),noise,profile[5],0.36)
+		action += tap(t-float(profile[4])-0.015,presence-mid,float(profile[5])*0.69,0.25)
+		var echo := (mid*0.4+bass*1.1)*impulse_envelope(t-0.037,27.0)
+		echo += bass*0.67*impulse_envelope(t-0.065,23.0)
+		var report := shot_body + snap*(0.29 if distant else 1.0) + action*(0.18 if distant else 1.0)
+		report += echo*(1.13 if distant else 0.62)
+		var envelope := smoothstep(0,0.00022,t)*(1-smoothstep(0.175,0.25,t))
+		data.encode_s16(sample*2,roundi(tanh(report*1.37)*envelope*31300))
+	return make_stream(data,SAMPLE_RATE)
+
 static func shot(source: AudioStreamWAV, weapon: int) -> AudioStreamWAV:
 	if source.format != AudioStreamWAV.FORMAT_16_BITS:
 		return source

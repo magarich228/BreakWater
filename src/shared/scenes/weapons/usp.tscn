@@ -1,5 +1,13 @@
 [gd_scene format=3]
 
+[sub_resource type="StandardMaterial3D" id="DetailSurface"]
+albedo_color = Color(0.13,0.158,0.17,1)
+roughness = 0.62
+
+[sub_resource type="BoxMesh" id="DetailMesh0"]
+size = Vector3(0.003, 0.019, 0.003)
+material = SubResource("DetailSurface")
+
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0wxt2"]
 albedo_color = Color(0.20392157, 0.23921569, 0.25490198, 1)
 roughness = 0.88
@@ -636,3 +644,51 @@ mesh = SubResource("CylinderMesh_w338e")
 
 [node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=2089573943]
 libraries/ = SubResource("AnimationLibrary_q1cd7")
+
+[node name="SlideSerration0" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(-0.02, 0.038, -0.014)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration1" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(-0.02, 0.038, -0.007)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration2" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(-0.02, 0.038, 0)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration3" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(-0.02, 0.038, 0.007000000000000001)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration4" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(-0.02, 0.038, 0.014)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration5" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(-0.02, 0.038, 0.021000000000000005)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration6" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(0.02, 0.038, -0.014)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration7" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(0.02, 0.038, -0.007)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration8" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(0.02, 0.038, 0)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration9" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(0.02, 0.038, 0.007000000000000001)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration10" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(0.02, 0.038, 0.014)
+mesh = SubResource("DetailMesh0")
+
+[node name="SlideSerration11" type="MeshInstance3D" parent="ChargingPart"]
+position = Vector3(0.02, 0.038, 0.021000000000000005)
+mesh = SubResource("DetailMesh0")

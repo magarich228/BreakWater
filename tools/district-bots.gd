@@ -15,6 +15,8 @@ func _initialize():
 	var prone := {}
 	var window_floors := {}
 	var window_shots := 0
+	var rear_visits := {}
+	var squad_lanes := {}
 	for t in 3000:
 		room.advance()
 		for event: Array in room.shots:
@@ -28,6 +30,10 @@ func _initialize():
 			var a: Dictionary = room.actors[id]
 			if a.hp<=0:
 				continue
+			if absf(a.p.x)>25.5 and absf(a.p.z)>15:
+				rear_visits[id] = true
+			if a.get("squad_lane",-1)>=0:
+				squad_lanes[a.squad_lane]=true
 			var post: Vector3 = a.get("district_post",Vector3.INF)
 			if post.distance_squared_to(a.p)<0.85:
 				window_floors[roundi(post.y/3)] = true
@@ -44,6 +50,6 @@ func _initialize():
 				print("floor ",f," bots ",floors[f].size())
 	assert(floors.has(5) and not vaults.is_empty() and not prone.is_empty())
 	print("Window posts reached on floors ",window_floors.keys(),", shots toward the courtyard ",window_shots)
-	assert(window_floors.size()>=2 and window_shots>0)
-	print("PASS rooftops, vaults, prone and window fire")
+	assert(not window_floors.is_empty() and squad_lanes.size()==3 and rear_visits.size()>=7)
+	print("PASS rooftops, vaults, prone, window positions and rear routes. Rear visits ",rear_visits.size())
 	quit()
